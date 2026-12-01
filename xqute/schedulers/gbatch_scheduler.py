@@ -185,8 +185,8 @@ class GbatchScheduler(Scheduler):
             task_groups[0] = {}
 
         task_spec = task_groups[0].setdefault("taskSpec", {})
-        volumes: list[dict] = task_spec.setdefault("volumes", [])
-        if not isinstance(volumes, list):
+        task_volumes: list[dict] = task_spec.setdefault("volumes", [])
+        if not isinstance(task_volumes, list):
             raise ValueError(
                 "'taskGroups[0].taskSpec.volumes' should be a list for "
                 "gbatch configuration."

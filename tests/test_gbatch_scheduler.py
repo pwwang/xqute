@@ -505,6 +505,23 @@ async def test_named_mount_is_not_gs_path(workdir):
         await sched.post_init()
 
 
+@pytest.mark.parametrize("parameter", ["volumes", "mount"])
+async def test_mount_aliases_add_gcs_volume(parameter):
+    mounts = ["gs://bucket/data:/mnt/data"]
+    scheduler = GbatchScheduler(
+        project="p",
+        location="us-central1",
+        workdir="gs://bucket/wd",
+        **{parameter: mounts},
+    )
+    assert scheduler._kwargs["mount"] == mounts
+    await scheduler.post_init()
+    assert scheduler.config["taskGroups"][0]["taskSpec"]["volumes"] == [
+        {"gcs": {"remotePath": "bucket/wd"}, "mountPath": "/mnt/disks/.xqute"},
+        {"gcs": {"remotePath": "bucket/data"}, "mountPath": "/mnt/data"},
+    ]
+
+
 def test_init_scheduler_using_mount_and_volumes():
     expected_msg = (
         "You can't specify both 'mount' and 'volumes' arguments. "
