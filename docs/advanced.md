@@ -403,7 +403,7 @@ async def on_job_failed(scheduler, job):
         error_summary['runtime_errors'] += 1
 
 @pm.impl
-def on_shutdown(scheduler, sig):
+def on_shutdown(xqute, sig):
     """Print error summary"""
     print("Error Summary:")
     for error_type, count in error_summary.items():
