@@ -206,3 +206,26 @@ async def test_immediate_submission_failure2(tmp_path):
 
     with pytest.raises(RuntimeError, match="Failed to submit job"):
         await scheduler.submit_job(job)
+
+
+async def test_immediate_submission_nonzero_exit(tmp_path):
+    """Raise RuntimeError when submitter exits with a nonzero code."""
+    ssh = str(MOCKS / "ssh")
+
+    class BadSshScheduler(SshScheduler):
+        async def wrapped_job_script(self, job, _mounted=False):
+            wrapt_script = job.metadir / f"job.wrapped.{self.name}"
+            await wrapt_script.a_write_text("echo boom >&2; exit 7")
+            return wrapt_script
+
+    scheduler = BadSshScheduler(
+        tmp_path, ssh=ssh, servers={"myserver": {"ctrl_dir": tmp_path}}
+    )
+    job = await scheduler.create_job(0, ["echo", "1"])
+    await job.stderr_file.a_unlink(missing_ok=True)
+    await job.stdout_file.a_unlink(missing_ok=True)
+
+    with pytest.raises(
+        RuntimeError, match=r"(?s)Failed to submit job #0:.*STDERR: boom"
+    ):
+        await scheduler.submit_job(job)

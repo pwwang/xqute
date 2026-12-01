@@ -1,5 +1,6 @@
 """Tests for container scheduler"""
 
+import asyncio
 import os
 import stat
 import pytest  # type: ignore
@@ -407,6 +408,42 @@ async def test_scheduler(mock_bin_path, temp_workdir):
 
     pid = await scheduler.submit_job(job)
     assert isinstance(pid, int)
+
+
+async def test_submit_job_before_stdout_exists(mock_bin_path, temp_workdir):
+    """Return pid when stdout_file does not exist after sleep."""
+    docker_bin = PanPath(mock_bin_path) / "docker"
+
+    host_dir = temp_workdir / "host"
+    mounted_dir = temp_workdir / "mounted"
+    host_dir.mkdir(parents=True, exist_ok=True)
+    mounted_dir.symlink_to(host_dir)
+
+    class SlowStartContainerScheduler(ContainerScheduler):
+        SUBMIT_JOB_SLEEP = 0.05
+
+    scheduler = SlowStartContainerScheduler(
+        bin=str(docker_bin),
+        image="ubuntu:20.04",
+        workdir=host_dir,
+        mounted_workdir=mounted_dir,
+        entrypoint=["bash", "-c", 'sleep 0.8; exec bash "$1"', "_"],
+    )
+    job = await scheduler.create_job(0, ["echo", "1"])
+
+    pid = await scheduler.submit_job(job)
+    assert isinstance(pid, int)
+    assert not await job.stdout_file.a_exists()
+
+    await job.set_jid(pid)
+    await job.set_status(JobStatus.SUBMITTED)
+
+    async def wait_finished():
+        while await job.get_status(True) != JobStatus.FINISHED:
+            await asyncio.sleep(0.05)
+
+    await asyncio.wait_for(wait_finished(), timeout=10)
+    assert await job.get_rc() == 0
 
 
 async def test_submission_failure(temp_workdir):
