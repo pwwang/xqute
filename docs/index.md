@@ -66,7 +66,7 @@ Local, Slurm, SGE, SSH, Google Cloud Batch, Containers — **one API, swap the `
 
 #### :material-puzzle: Plugin System
 
-14 lifecycle hooks via `simplug`. Slack, email, databases — **hook into any point.**
+15 lifecycle hooks via `simplug`. Slack, email, databases — **hook into any point.**
 
 </div>
 

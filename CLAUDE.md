@@ -49,7 +49,7 @@ This enables transparent translation when jobs run on a different machine (SSH, 
 
 ### Plugin hooks ([xqute/plugin.py](xqute/plugin.py))
 
-13 lifecycle hooks via `simplug`. Hooks are sync or async. Some hooks can cancel operations by returning `False` (`on_shutdown`, `on_job_submitting`, `on_job_killing`). `on_jobcmd_init`/`on_jobcmd_prep`/`on_jobcmd_end` inject bash code into the wrapper script.
+15 lifecycle hooks via `simplug`. Hooks are sync or async. Some hooks can cancel operations by returning `False` (`on_shutdown`, `on_job_submitting`, `on_job_killing`). `on_jobcmd_init`/`on_jobcmd_prep`/`on_jobcmd_end` inject bash code into the wrapper script.
 
 ### Job error strategy
 
@@ -63,4 +63,4 @@ Three options defined in `JobErrorStrategy`:
 - Xqute must be initialized inside a running event loop (uses `asyncio.get_running_loop()`).
 - `uvloop` is set as the default event loop policy at import time ([xqute/defaults.py](xqute/defaults.py)).
 - SSH servers must share the same filesystem and use keyfile authentication.
-- Version is declared in both [pyproject.toml](pyproject.toml) and [xqute/__init__.py](xqute/__init__.py) — a pre-commit hook enforces consistency.
+- Version is declared in [xqute/__init__.py](xqute/__init__.py) and read by hatchling via [pyproject.toml](pyproject.toml).

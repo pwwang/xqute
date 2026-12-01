@@ -18,7 +18,7 @@ xqute schedules, submits, monitors, and manages batch jobs across local, HPC, cl
 
 - **Blazingly fast** — built on `asyncio` with `uvloop`; thousands of jobs, minimal overhead
 - **Six scheduler backends** — local, SGE, Slurm, SSH, Google Cloud Batch, Docker/Podman/Apptainer
-- **Plugin system** — 14 lifecycle hooks let you add logging, notifications, or custom logic without touching core code
+- **Plugin system** — 15 lifecycle hooks let you add logging, notifications, or custom logic without touching core code
 - **Error strategies** — automatic retry with configurable limits, or halt-the-world on first failure
 - **File-based status tracking** — jobs self-report via status files; survives network failures and scheduler quirks
 - **Daemon mode** — `keep_feeding` lets you add jobs dynamically at any point
@@ -162,7 +162,7 @@ xqute = Xqute(
 
 ## 🔌 Plugins
 
-14 lifecycle hooks via `simplug`. Example — send Slack notifications on failures:
+15 lifecycle hooks via `simplug`. Example — send Slack notifications on failures:
 
 ```python
 from xqute import plugin as pm
