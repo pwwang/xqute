@@ -14,27 +14,30 @@ import os
 import sys
 import time
 import subprocess
+from tempfile import TemporaryFile
 
 if __name__ == "__main__":  # pragma: no cover
     server, cwd, *cmds = sys.argv[1:]
 
-    proc = subprocess.Popen(
-        cmds,
-        cwd=cwd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        preexec_fn=os.setpgrp,
-    )
-    stdout, stderr = proc.communicate()
-    sys.stdout.write(f"{proc.pid}@{server}")
-    # wait for a while to make sure the process is running
-    time.sleep(0.1)
-    rc = proc.poll()
-    if rc is None or rc == 0:
-        # still running or already finished
-        sys.exit(0)
-    else:
+    with TemporaryFile() as stdout, TemporaryFile() as stderr:
+        proc = subprocess.Popen(
+            cmds,
+            cwd=cwd,
+            stdout=stdout,
+            stderr=stderr,
+            preexec_fn=os.setpgrp,
+        )
+        sys.stdout.write(f"{proc.pid}@{server}")
+        sys.stdout.flush()
+        # wait for a while to make sure the process is running
+        time.sleep(0.1)
+        rc = proc.poll()
+        if rc is None or rc == 0:
+            # still running or already finished
+            sys.exit(0)
+        stdout.seek(0)
+        stderr.seek(0)
         sys.stderr.write(
-            f"STDOUT: {stdout.decode()}\nSTDERR: {stderr.decode()}"
+            f"STDOUT: {stdout.read().decode()}\nSTDERR: {stderr.read().decode()}"
         )
         sys.exit(rc)
