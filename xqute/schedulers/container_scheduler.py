@@ -33,7 +33,7 @@ class ContainerScheduler(LocalScheduler):
         image: Container image to use for running jobs
         entrypoint: Entrypoint command for the container
         bin: Path to container runtime binary (e.g. /path/to/docker)
-        volumes: host:container volume mapping string or strings
+        volumes: host:container[:ro|:rw] volume mapping string or strings
             or named volume mapping like `MOUNTED=/path/on/host`
             then it will be mounted to `/mnt/disks/MOUNTED` in the container.
             You can use environment variable `MOUNTED` in your job scripts to
@@ -152,9 +152,11 @@ class ContainerScheduler(LocalScheduler):
         if volume_as_cwd:
             volumes.insert(0, f"{volume_as_cwd}:{self.DEFAULT_MOUNTED_ROOT}/.cwd")
 
+        mount_modes: dict[Path, str] = {}
         mounts, self._path_envs = await sanitize_mounts(
             volumes,
             self.DEFAULT_MOUNTED_ROOT,
+            mount_modes=mount_modes,
         )
 
         workdir_path = Path(self._kwargs["workdir"] or DEFAULT_WORKDIR_NAME)
@@ -224,7 +226,8 @@ class ContainerScheduler(LocalScheduler):
         )
 
         for host, mounted in mounts:
-            self.volumes.append(f"{host}:{mounted}")
+            mode = mount_modes.get(mounted)
+            self.volumes.append(f"{host}:{mounted}" + (f":{mode}" if mode else ""))
 
         if workdir_mount_needed:
             self.volumes.append(f"{self.workdir}:{self.workdir.mounted}")

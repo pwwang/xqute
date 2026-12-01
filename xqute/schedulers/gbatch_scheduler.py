@@ -48,7 +48,7 @@ class GbatchScheduler(Scheduler):
         project: GCP project ID
         location: GCP location (e.g. us-central1)
         volumes: GCS path to mount (e.g. gs://my-bucket:/mnt/my-bucket)
-            You can pass a list of mounts.
+            You can pass a list of mounts. Read-only mode is not supported.
             You can also use named mount like `NAME=gs://bucket/dir`
             then it will be mounted to `/mnt/disks/NAME` in the container.
             You can use environment variable `NAME` in your job scripts to
@@ -316,10 +316,17 @@ class GbatchScheduler(Scheduler):
         if mount_as_cwd:
             mount.insert(0, f"{mount_as_cwd}:{self.DEFAULT_MOUNTED_ROOT}/.cwd")
 
+        mount_modes: dict[Path, str] = {}
         mounts, self._path_envs = await sanitize_mounts(
             mount,
             self.DEFAULT_MOUNTED_ROOT,
+            mount_modes=mount_modes,
         )
+        for mounted, mode in mount_modes.items():
+            if mode == "ro":
+                raise ValueError(
+                    f"Cloud Batch cannot honor read-only mount: {mounted}"
+                )
 
         workdir_path = PanPath(self._kwargs["workdir"] or DEFAULT_WORKDIR_NAME)
         if mount_as_cwd:

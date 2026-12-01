@@ -227,6 +227,49 @@ async def test_jobcmd_shebang_docker(temp_workdir, mock_bin_path):
     assert "ubuntu:20.04" in shebang
 
 
+@pytest.mark.parametrize("runtime, flag", [("docker", "-v"), ("apptainer", "--bind")])
+async def test_jobcmd_shebang_preserves_volume_modes(
+    mock_bin_path, temp_workdir, runtime, flag
+):
+    scheduler = ContainerScheduler(
+        image="ubuntu:20.04",
+        bin=f"{mock_bin_path}/{runtime}",
+        workdir=temp_workdir,
+        volumes=[
+            "/read:/container/read:ro",
+            "/write:/container/write:rw",
+            "/default:/container/default",
+            "a:/container/letter:ro",
+        ],
+    )
+    await scheduler.post_init()
+    command = shlex.split(scheduler.jobcmd_shebang(MagicMock(envs={})))
+    bindings = [command[i + 1] for i, item in enumerate(command) if item == flag]
+    assert "/read:/container/read:ro" in bindings
+    assert "/write:/container/write:rw" in bindings
+    assert "/default:/container/default" in bindings
+    assert "a:/container/letter:ro" in bindings
+
+
+async def test_jobcmd_shebang_preserves_nested_modes(mock_bin_path, temp_workdir):
+    scheduler = ContainerScheduler(
+        image="ubuntu:20.04",
+        bin=f"{mock_bin_path}/docker",
+        workdir=temp_workdir,
+        volumes=[
+            "/data:/mnt/data",
+            "/data/sub:/mnt/data/sub:ro",
+            "/data/sub/leaf:/mnt/data/sub/leaf:rw",
+        ],
+    )
+    await scheduler.post_init()
+    command = shlex.split(scheduler.jobcmd_shebang(MagicMock(envs={})))
+    bindings = [command[i + 1] for i, item in enumerate(command) if item == "-v"]
+    assert "/data:/mnt/data" in bindings
+    assert "/data/sub:/mnt/data/sub:ro" in bindings
+    assert "/data/sub/leaf:/mnt/data/sub/leaf:rw" in bindings
+
+
 async def test_jobcmd_shebang_apptainer(mock_bin_path, temp_workdir):
     """Test job command shebang generation for apptainer"""
     apptainer_bin = PanPath(mock_bin_path) / "apptainer"

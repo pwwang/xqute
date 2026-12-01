@@ -553,19 +553,20 @@ xqute = Xqute(
 
 ### Volume Mounts
 
-Mount host directories into containers using `host:container` pairs:
+Mount host directories into containers using `host:container[:mode]`:
 
 ```python
 'volumes': [
-    '/data:/data',            # Host /data mounted at /data
-    '/scripts:/scripts',      # Host /scripts mounted at /scripts
-    '/tmp:/tmp',
+    '/data:/data:ro',         # Read-only
+    '/scripts:/scripts:rw',   # Explicitly read-write
+    '/tmp:/tmp',              # Read-write by default
 ]
 ```
 
-xqute does not support per-volume `:ro`/`:rw` modes. A three-part mount such
-as `'/data:/data:ro'` raises `ValueError`; use the container runtime's own
-flags via `bin_args` if a mode is needed, or open an issue to request support.
+Docker, Podman, and Apptainer support `:ro` and `:rw`. Cloud Batch cannot
+honor read-only mounts and raises `ValueError` for `:ro`; `:rw` and mounts
+without a mode remain read-write. Named mounts (`NAME=/host/path`) do not
+support a mode suffix; a colon is part of the host path.
 
 ### Environment Variables
 

@@ -154,11 +154,15 @@ xqute = Xqute(
         "image": "docker://python:3.12",
         "entrypoint": "/bin/bash",
         "bin": "docker",
-        "volumes": ["/data:/data"],
+        "volumes": ["/data:/data:ro"],
         "envs": {"TF_CPP_MIN_LOG_LEVEL": "2"},
     },
 )
 ```
+
+Container mounts accept `:ro` and `:rw` (the default). Cloud Batch rejects
+`:ro` because it cannot enforce read-only mounts; `:rw` and unqualified
+mounts remain read-write. Named mounts (`NAME=/path`) do not take a mode.
 
 ## 🔌 Plugins
 

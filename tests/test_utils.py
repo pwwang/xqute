@@ -23,10 +23,13 @@ async def test_sanitize_mounts_named_file():
 
 
 async def test_sanitize_mounts_named_dir():
+    modes = {}
     sans_mounts, named_mounts_dict = await sanitize_mounts(
         [f"thisdir={Path(__file__).parent}"],
         "/mnt/disks",
+        mount_modes=modes,
     )
+    assert modes == {}
     assert len(sans_mounts) == 1
     assert sans_mounts[0][0] == Path(__file__).parent
     assert (
@@ -52,16 +55,87 @@ async def test_sanitize_mounts_single_mount():
 
 
 @pytest.mark.parametrize(
-    "mount",
+    "mount, host, mounted",
     [
-        "/data:/mnt/data:ro",
-        "/data:/mnt/data:rw",
-        "gs://bucket/data:/mnt/data:ro",
+        ("/data:/mnt/data:ro", "/data", "/mnt/data"),
+        ("/data:/mnt/data:rw", "/data", "/mnt/data"),
+        ("/data:/mnt/data", "/data", "/mnt/data"),
+        ("gs://bucket/data:/mnt/data:ro", "gs://bucket/data", "/mnt/data"),
+        ("C:/data:/mnt/data:ro", "C:/data", "/mnt/data"),
+        ("a:/mnt/data:ro", "a", "/mnt/data"),
+        ("a:/mnt/data:rw", "a", "/mnt/data"),
+        ("a:/mnt/data", "a", "/mnt/data"),
     ],
 )
-async def test_sanitize_mounts_rejects_volume_modes(mount):
-    with pytest.raises(ValueError, match="per-volume modes.*drop the :mode suffix"):
+async def test_sanitize_mounts_accepts_volume_modes(mount, host, mounted):
+    mounts, named_mounts = await sanitize_mounts(mount, "/mnt/disks")
+    assert [(str(h), str(m)) for h, m in mounts] == [(host, mounted)]
+    assert named_mounts == {}
+
+
+async def test_sanitize_mounts_reports_modes_separately():
+    modes = {}
+    mounts, _ = await sanitize_mounts(
+        ["/a:/mnt/a:ro", "/b:/mnt/b:rw", "/c:/mnt/c", "d:/mnt/d:ro"],
+        "/root",
+        mount_modes=modes,
+    )
+    assert all(type(mount) is tuple and len(mount) == 2 for mount in mounts)
+    assert modes == {
+        Path("/mnt/a"): "ro",
+        Path("/mnt/b"): "rw",
+        Path("/mnt/d"): "ro",
+    }
+
+
+@pytest.mark.parametrize(
+    "mount",
+    ["/data:/mnt/data:bad", "/data:/mnt/data:ro:rw", "a:/mnt/data:bad"],
+)
+async def test_sanitize_mounts_rejects_invalid_modes(mount):
+    with pytest.raises(ValueError) as exc:
         await sanitize_mounts(mount, "/mnt/disks")
+    assert mount in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "mounts, expected",
+    [
+        (
+            ["/data:/mnt/data", "/data/sub:/mnt/data/sub:ro"],
+            ["/mnt/data", "/mnt/data/sub"],
+        ),
+        (
+            ["/data:/mnt/data:ro", "/data/sub:/mnt/data/sub:rw"],
+            ["/mnt/data", "/mnt/data/sub"],
+        ),
+        (
+            [
+                "/data:/mnt/data",
+                "/data/sub:/mnt/data/sub:ro",
+                "/data/sub/leaf:/mnt/data/sub/leaf:rw",
+            ],
+            ["/mnt/data", "/mnt/data/sub", "/mnt/data/sub/leaf"],
+        ),
+        (
+            [
+                "/data:/mnt/data",
+                "/other:/mnt/data/sub",
+                "/data/sub/leaf:/mnt/data/sub/leaf",
+            ],
+            ["/mnt/data", "/mnt/data/sub", "/mnt/data/sub/leaf"],
+        ),
+        (["/data:/mnt/data:ro", "/data/sub:/mnt/data/sub:ro"], ["/mnt/data"]),
+    ],
+)
+async def test_sanitize_mounts_preserves_nested_mode_overrides(mounts, expected):
+    sanitized, _ = await sanitize_mounts(mounts, "/root")
+    assert [str(mounted) for _, mounted in sanitized] == expected
+
+
+async def test_sanitize_mounts_rejects_conflicting_modes():
+    with pytest.raises(ValueError, match="(?i)conflicting.*mode"):
+        await sanitize_mounts(["/data:/mnt/data:rw", "/data:/mnt/data:ro"], "/root")
 
 
 async def test_sanitize_mounts_cloud_mount():
