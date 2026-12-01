@@ -128,7 +128,9 @@ async def sanitize_mounts(
             if i == j:
                 continue
 
-            if mount_path.is_relative_to(other_mount_path):
+            if mount_path.is_relative_to(other_mount_path) and host_path.is_relative_to(
+                other_host_path
+            ):
                 mount_relative_part = mount_path.relative_to(other_mount_path)
                 host_relative_part = host_path.relative_to(other_host_path)
                 if mount_relative_part == host_relative_part:

@@ -107,6 +107,17 @@ async def test_sanitize_mounts_duplicate_mounts_conflicting():
         )
 
 
+async def test_sanitize_mounts_nested_unrelated_hosts():
+    mounts, named_mounts = await sanitize_mounts(
+        ["/data:/mnt/data", "/other:/mnt/data/sub"], "/root"
+    )
+    assert [(str(host), str(mounted)) for host, mounted in mounts] == [
+        ("/data", "/mnt/data"),
+        ("/other", "/mnt/data/sub"),
+    ]
+    assert named_mounts == {}
+
+
 async def test_sanitize_mounts_relative_mounts():
     # longer one is silently removed because it is a subpath of the shorter one
     sans_mounts, named_mounts_dict = await sanitize_mounts(
