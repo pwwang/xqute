@@ -72,6 +72,12 @@ async def sanitize_mounts(
                 )
                 named_mounts_dict[name] = str(Path(mount_root) / named_mounts / name)
         else:
+            path = mount.split("://", 1)[-1]
+            parts = path.split(":", 2)
+            if len(parts) == 3:
+                raise ValueError(
+                    "per-volume modes are not supported; drop the :mode suffix"
+                )
             host_path, mount_path = mount.rpartition(":")[::2]
             if not host_path or not mount_path:
                 raise ValueError(

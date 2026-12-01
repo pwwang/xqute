@@ -51,6 +51,29 @@ async def test_sanitize_mounts_single_mount():
     assert len(named_mounts_dict) == 0
 
 
+@pytest.mark.parametrize(
+    "mount",
+    [
+        "/data:/mnt/data:ro",
+        "/data:/mnt/data:rw",
+        "gs://bucket/data:/mnt/data:ro",
+    ],
+)
+async def test_sanitize_mounts_rejects_volume_modes(mount):
+    with pytest.raises(ValueError, match="per-volume modes.*drop the :mode suffix"):
+        await sanitize_mounts(mount, "/mnt/disks")
+
+
+async def test_sanitize_mounts_cloud_mount():
+    mounts, named_mounts = await sanitize_mounts(
+        "gs://bucket/data:/mnt/data", "/mnt/disks"
+    )
+    assert [(str(host), str(mounted)) for host, mounted in mounts] == [
+        ("gs://bucket/data", "/mnt/data")
+    ]
+    assert named_mounts == {}
+
+
 async def test_sanitize_mounts_invalid_mount():
     with pytest.raises(ValueError):
         await sanitize_mounts(
