@@ -535,8 +535,8 @@ xqute = Xqute(
 
         # Volume mounts
         'volumes': [
-            '/host/path:/container/path:ro',
-            '/data:/data:rw',
+            '/host/path:/container/path',
+            '/data:/data',
         ],
 
         # Environment variables
@@ -553,16 +553,19 @@ xqute = Xqute(
 
 ### Volume Mounts
 
-Mount host directories into containers:
+Mount host directories into containers using `host:container` pairs:
 
 ```python
 'volumes': [
-    # Format: host:container:mode
-    '/data:/data:rw',        # Read-write
-    '/scripts:/scripts:ro',   # Read-only
-    '/tmp:/tmp',             # Default read-write
+    '/data:/data',            # Host /data mounted at /data
+    '/scripts:/scripts',      # Host /scripts mounted at /scripts
+    '/tmp:/tmp',
 ]
 ```
+
+xqute does not support per-volume `:ro`/`:rw` modes. A three-part mount such
+as `'/data:/data:ro'` raises `ValueError`; use the container runtime's own
+flags via `bin_args` if a mode is needed, or open an issue to request support.
 
 ### Environment Variables
 
