@@ -49,6 +49,7 @@ Jobs report status via files rather than scheduler APIs, keeping tracking resili
 - Every job runs inside a bash wrapper script (`JOBCMD_WRAPPER_TEMPLATE` in [xqute/defaults.py](xqute/defaults.py)) using `trap "cleanup" EXIT` to write `job.status`, `job.rc`, `job.stdout`, and `job.stderr` into a per-job `metadir` under `workdir` (and remove `job.jid`, which is written at submission).
 - When `workdir.mounted` is a `CloudPath`, the wrapper switches to `cloudsh` mode (`META_ON_CLOUD=1`, requiring the `cloudsh` CLI).
 - `Job.set_status()` writes `job.status` monotonically (`stat >= on_disk`) so late in-process writes cannot overwrite newer wrapper statuses.
+- A `workdir` belongs to a single run: `Scheduler.submit_job_and_update_status()` calls `job.clean()` before submitting, which unlinks that job index's `job.status`/`job.rc`/`job.stdout`/`job.stderr`. Two concurrent runs sharing one `workdir` therefore delete each other's live metadata, leaving the first run's job stuck `RUNNING` with no `rc` until the `recheck_interval` preemption check fails it. Tests must use a per-test temporary workdir, never a fixed relative path.
 
 ### Status state machine ([xqute/defaults.py](xqute/defaults.py), [xqute/scheduler.py](xqute/scheduler.py))
 

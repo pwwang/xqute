@@ -79,7 +79,7 @@ xqute = Xqute(
 |-----------|------|---------|-------------|
 | `scheduler` | str/Scheduler | `'local'` | Scheduler backend |
 | `plugins` | list | `None` | Plugins to enable/disable |
-| `workdir` | str/path | `'./.xqute'` | Job metadata directory |
+| `workdir` | str/path | `'./.xqute'` | Job metadata directory; one workdir per concurrent run (see [One Workdir Per Run](#one-workdir-per-run)) |
 | `submission_batch` | int | `None` | Parallel job submissions |
 | `error_strategy` | str | `'retry'` | Error strategy (`'retry'` or `'halt'`) |
 | `num_retries` | int | `3` | Max retry attempts |
@@ -278,6 +278,30 @@ xqute = Xqute(
     }
 )
 ```
+
+### One Workdir Per Run
+
+A `workdir` belongs to exactly one running xqute instance. Jobs are addressed by index, so a
+second run pointed at the same `workdir` reuses the same `0/`, `1/`, … directories, and
+submitting a job clears that job's metadata before it starts
+(`Scheduler.submit_job_and_update_status()` calls `Job.clean()`, which unlinks `job.status`,
+`job.rc`, `job.stdout` and `job.stderr`).
+
+If two runs share a workdir, the second run deletes the first run's live metadata for that job
+index. The first run's wrapper has nowhere to write its exit status, so the job stays `RUNNING`
+with no `job.rc` until the poller's `recheck_interval` check concludes it was preempted and marks
+it `FAILED` with `rc=-3`.
+
+Give each run its own directory:
+
+```python
+import os
+
+xqute = Xqute(workdir=f'./.xqute/run-{os.getpid()}')
+```
+
+The same rule applies to tests: use a fresh temporary directory per test rather than a fixed
+relative path, or parallel test runs will delete each other's metadata.
 
 ## Environment Variables
 
