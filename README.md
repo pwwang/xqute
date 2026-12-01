@@ -28,6 +28,8 @@ xqute schedules, submits, monitors, and manages batch jobs across local, HPC, cl
 
 ## 📦 Installation
 
+**Platform support:** xqute supports POSIX systems (Linux and macOS); Windows is not supported.
+
 ```bash
 pip install xqute
 ```
