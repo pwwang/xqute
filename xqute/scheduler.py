@@ -253,6 +253,24 @@ class Scheduler(ABC):
         # Save the previous status before updating
         # (setter will update prev_status, so we need to save it first)
         old_status = job._status if old_status is None else old_status
+
+        # A terminal status may be observed before RUNNING was ever seen: a
+        # fast job can finish before the poller catches RUNNING. Visit RUNNING
+        # first so hooks fire in the documented order. Killed jobs are exempt;
+        # they intentionally go from KILLING to FINISHED.
+        if (
+            not is_killed
+            and new_status in (JobStatus.FINISHED, JobStatus.FAILED)
+            and old_status != JobStatus.RUNNING
+        ):
+            await self.transition_job_status(
+                job,
+                JobStatus.RUNNING,
+                old_status=old_status,
+                flush=False,
+            )
+            old_status = JobStatus.RUNNING
+
         await job.set_status(new_status, flush=flush)
 
         # Handle killed jobs specially
@@ -263,25 +281,6 @@ class Scheduler(ABC):
 
         # Handle status-specific logic
         if new_status == JobStatus.FAILED:
-            # Ensure lifecycle hook was called
-            # Job may go from SUBMITTED to FAILED directly (finished too soon)
-            if old_status != JobStatus.RUNNING:
-                await self.transition_job_status(
-                    job,
-                    JobStatus.RUNNING,
-                    old_status=old_status,
-                    flush=False,
-                )
-                await self.transition_job_status(
-                    job,
-                    new_status,
-                    old_status=JobStatus.RUNNING,
-                    flush=False,
-                    rc=rc,
-                    error_msg=error_msg,
-                )
-                return
-
             # Write rc file if provided
             if rc is not None:  # pragma: no cover
                 await job.set_rc(rc)
@@ -308,24 +307,6 @@ class Scheduler(ABC):
                 os.kill(os.getpid(), signal.SIGTERM)
 
         elif new_status == JobStatus.FINISHED:
-            # Ensure lifecycle hook was called
-            if old_status != JobStatus.RUNNING:  # pragma: no cover
-                await self.transition_job_status(
-                    job,
-                    JobStatus.RUNNING,
-                    old_status=old_status,
-                    flush=False,
-                )
-                await self.transition_job_status(
-                    job,
-                    new_status,
-                    old_status=JobStatus.RUNNING,
-                    flush=False,
-                    rc=rc,
-                    error_msg=error_msg,
-                )
-                return
-
             # Call success hook
             logger.debug("/Job-%s Calling on_job_succeeded hook ...", job.index)
             await plugin.hooks.on_job_succeeded(self, job)
