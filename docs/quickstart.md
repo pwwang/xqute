@@ -4,6 +4,8 @@ Get up and running with Xqute in minutes.
 
 ## Installation
 
+> **Platform support:** xqute requires a POSIX environment (Linux or macOS). Windows is not supported.
+
 ### Basic Installation
 
 ```bash

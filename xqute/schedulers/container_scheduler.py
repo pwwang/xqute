@@ -33,8 +33,8 @@ class ContainerScheduler(LocalScheduler):
         image: Container image to use for running jobs
         entrypoint: Entrypoint command for the container
         bin: Path to container runtime binary (e.g. /path/to/docker)
-        volumes: host:container volume mapping string or strings
-            or named volume mapping like `MOUNTED=/path/on/host`
+        volumes: host:container[:ro|:rw] volume mapping string or strings
+            or named volume mapping like `MOUNTED[:ro|:rw]=/path/on/host`
             then it will be mounted to `/mnt/disks/MOUNTED` in the container.
             You can use environment variable `MOUNTED` in your job scripts to
             refer to the mounted path.
@@ -68,6 +68,7 @@ class ContainerScheduler(LocalScheduler):
         "_container_type",
         "_path_envs",
         "_kwargs",
+        "_kwargs_orig",
     )
 
     def __init__(
@@ -139,9 +140,13 @@ class ContainerScheduler(LocalScheduler):
             "workdir": kwargs.get("workdir"),
             "mounted_workdir": kwargs.get("mounted_workdir"),
         }
+        self._kwargs_orig = dict(self._kwargs)
 
     async def post_init(self):
         """Post initialization to handle mounts and workdir"""
+        # post_init() mutates _kwargs below; reset it so a repeated call
+        # derives everything from the original arguments again.
+        self._kwargs = dict(self._kwargs_orig)
         volumes: list[str] = self._kwargs["volumes"] or []
         if not isinstance(volumes, Sequence) or isinstance(volumes, str):
             volumes = [volumes]
@@ -152,9 +157,11 @@ class ContainerScheduler(LocalScheduler):
         if volume_as_cwd:
             volumes.insert(0, f"{volume_as_cwd}:{self.DEFAULT_MOUNTED_ROOT}/.cwd")
 
+        mount_modes: dict[Path, str] = {}
         mounts, self._path_envs = await sanitize_mounts(
             volumes,
             self.DEFAULT_MOUNTED_ROOT,
+            mount_modes=mount_modes,
         )
 
         workdir_path = Path(self._kwargs["workdir"] or DEFAULT_WORKDIR_NAME)
@@ -223,8 +230,11 @@ class ContainerScheduler(LocalScheduler):
             mounted=self._kwargs["mounted_workdir"],
         )
 
+        # Rebuild from scratch so a repeated post_init() doesn't duplicate
+        self.volumes = []
         for host, mounted in mounts:
-            self.volumes.append(f"{host}:{mounted}")
+            mode = mount_modes.get(mounted)
+            self.volumes.append(f"{host}:{mounted}" + (f":{mode}" if mode else ""))
 
         if workdir_mount_needed:
             self.volumes.append(f"{self.workdir}:{self.workdir.mounted}")

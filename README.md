@@ -18,7 +18,7 @@ xqute schedules, submits, monitors, and manages batch jobs across local, HPC, cl
 
 - **Blazingly fast** — built on `asyncio` with `uvloop`; thousands of jobs, minimal overhead
 - **Six scheduler backends** — local, SGE, Slurm, SSH, Google Cloud Batch, Docker/Podman/Apptainer
-- **Plugin system** — 14 lifecycle hooks let you add logging, notifications, or custom logic without touching core code
+- **Plugin system** — 15 lifecycle hooks let you add logging, notifications, or custom logic without touching core code
 - **Error strategies** — automatic retry with configurable limits, or halt-the-world on first failure
 - **File-based status tracking** — jobs self-report via status files; survives network failures and scheduler quirks
 - **Daemon mode** — `keep_feeding` lets you add jobs dynamically at any point
@@ -27,6 +27,8 @@ xqute schedules, submits, monitors, and manages batch jobs across local, HPC, cl
 - **Timeouts** — per-job timeout enforcement via `coreutils timeout`
 
 ## 📦 Installation
+
+**Platform support:** xqute supports POSIX systems (Linux and macOS); Windows is not supported.
 
 ```bash
 pip install xqute
@@ -113,14 +115,14 @@ xqute = Xqute(
     forks=100,
     scheduler_opts={
         "servers": {
-            "node1": {"user": "alice", "host": "node1.example.com", "keyfile": "/home/alice/.ssh/id_rsa"},
-            "node2": {"user": "alice", "host": "node2.example.com", "keyfile": "/home/alice/.ssh/id_rsa"},
+            "node1.example.com": {"user": "alice", "keyfile": "/home/alice/.ssh/id_rsa"},
+            "node2.example.com": {"user": "alice", "keyfile": "/home/alice/.ssh/id_rsa"},
         }
     },
 )
 ```
 
-> **Note:** SSH servers must share the same filesystem and use key-based auth.
+> **Note:** Each `servers` dictionary key is the hostname. SSH servers must share the same filesystem and use key-based auth.
 
 ### Google Cloud Batch
 
@@ -154,18 +156,23 @@ xqute = Xqute(
         "image": "docker://python:3.12",
         "entrypoint": "/bin/bash",
         "bin": "docker",
-        "volumes": ["/data:/data"],
+        "volumes": ["/data:/data:ro"],
         "envs": {"TF_CPP_MIN_LOG_LEVEL": "2"},
     },
 )
 ```
 
+Container mounts accept `:ro` and `:rw` (the default), including named
+mounts (`NAME:ro=/path` and `NAME:rw=/path`). Cloud Batch rejects `:ro` because
+it cannot enforce read-only mounts; `:rw` and unqualified mounts remain
+read-write.
+
 ## 🔌 Plugins
 
-14 lifecycle hooks via `simplug`. Example — send Slack notifications on failures:
+15 lifecycle hooks via `simplug`. Example — send Slack notifications on failures:
 
 ```python
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 @pm.impl
 async def on_job_failed(scheduler, job):

@@ -167,7 +167,7 @@ async def run_with_dependencies():
 ### Dependency Tracking with Plugins
 
 ```python
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 dependencies = {}  # job_index -> [parent_indices]
 
@@ -324,7 +324,7 @@ async def main():
 ### Stream Output to Console
 
 ```python
-from xqute import simplug as pm
+from xqute import plugin as pm
 import asyncio
 
 @pm.impl
@@ -338,7 +338,7 @@ async def on_job_succeeded(scheduler, job):
 ### Real-time Output Streaming
 
 ```python
-from xqute import simplug as pm
+from xqute import plugin as pm
 import aiofiles
 
 @pm.impl
@@ -363,7 +363,7 @@ async def on_job_polling(scheduler, job, counter):
 ### Conditional Retry Logic
 
 ```python
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 @pm.impl
 async def on_job_failed(scheduler, job):
@@ -382,7 +382,7 @@ async def on_job_failed(scheduler, job):
 ### Error Aggregation
 
 ```python
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 error_summary = {
     'syntax_errors': 0,
@@ -403,7 +403,7 @@ async def on_job_failed(scheduler, job):
         error_summary['runtime_errors'] += 1
 
 @pm.impl
-def on_shutdown(scheduler, sig):
+def on_shutdown(xqute, sig):
     """Print error summary"""
     print("Error Summary:")
     for error_type, count in error_summary.items():
@@ -688,7 +688,7 @@ xqute = Xqute(
 ### Memory Management
 
 ```python
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 @pm.impl
 async def on_job_succeeded(scheduler, job):

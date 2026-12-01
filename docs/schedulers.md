@@ -276,15 +276,13 @@ xqute = Xqute(
     forks=100,
     scheduler_opts={
         'servers': {
-            'server1': {
+            'server1.example.com': {
                 'user': 'username',
-                'host': 'server1.example.com',
                 'port': 22,
                 'keyfile': '/path/to/keyfile',
             },
-            'server2': {
+            'server2.example.com': {
                 'user': 'username',
-                'host': 'server2.example.com',
             },
         }
     }
@@ -308,17 +306,15 @@ xqute = Xqute(
 
         # Server configuration
         'servers': {
-            'server1': {
+            'server1.example.com': {
                 'user': 'username',
-                'host': 'server1.example.com',
                 'port': 22,
                 'keyfile': '/path/to/keyfile',
                 'ctrl_persist': 600,  # Connection persistence
                 'ctrl_dir': '/tmp/ssh',
             },
-            'server2': {
+            'server2.example.com': {
                 'user': 'username',
-                'host': 'server2.example.com',
             },
         }
     }
@@ -327,10 +323,11 @@ xqute = Xqute(
 
 ### Server Configuration
 
+Each key in the `servers` dictionary is the server hostname.
+
 | Parameter | Description | Example |
 |-----------|-------------|---------|
 | `user` | SSH username | `'username'` |
-| `host` | Server hostname | `'server1.example.com'` |
 | `port` | SSH port | `22` |
 | `keyfile` | SSH private key path | `'/path/to/key'` |
 | `ctrl_persist` | Keep-alive time (seconds) | `600` |
@@ -538,8 +535,8 @@ xqute = Xqute(
 
         # Volume mounts
         'volumes': [
-            '/host/path:/container/path:ro',
-            '/data:/data:rw',
+            '/host/path:/container/path',
+            '/data:/data',
         ],
 
         # Environment variables
@@ -556,16 +553,22 @@ xqute = Xqute(
 
 ### Volume Mounts
 
-Mount host directories into containers:
+Mount host directories into containers using `host:container[:mode]` or named
+mounts `NAME[:mode]=host`:
 
 ```python
 'volumes': [
-    # Format: host:container:mode
-    '/data:/data:rw',        # Read-write
-    '/scripts:/scripts:ro',   # Read-only
-    '/tmp:/tmp',             # Default read-write
+    '/data:/data:ro',          # Read-only
+    '/scripts:/scripts:rw',    # Explicitly read-write
+    '/tmp:/tmp',               # Read-write by default
+    'REF:ro=/refs/hg38',       # Read-only named mount
+    'OUT:rw=/scratch/out',     # Read-write named mount
 ]
 ```
+
+Docker, Podman, and Apptainer support `:ro` and `:rw` on both positional and
+named mounts. Cloud Batch cannot honor read-only mounts and raises `ValueError`
+for `:ro`; `:rw` and mounts without a mode remain read-write.
 
 ### Environment Variables
 

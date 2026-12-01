@@ -21,14 +21,27 @@ repos:
         types: [python]
         language: system
     -   id: versionchecker
-        name: Check version agreement in pyproject and __version__
+        name: Check version is sourced from xqute/__init__.py
         entry: bash -c
         language: system
         args:
-            - get_ver() { echo $(egrep "^__version|^version" $1 | cut -d= -f2 | sed 's/\"\| //g'); };
-              v1=`get_ver pyproject.toml`;
-              v2=`get_ver xqute/__init__.py`;
-              if [[ $v1 == $v2 ]]; then exit 0; else exit 1; fi
+            - |
+              if ! grep -Eq '^dynamic[[:space:]]*=[[:space:]]*\[[^]]*"version"[^]]*\]' pyproject.toml; then
+                  echo "versionchecker: pyproject.toml must declare \"version\" in dynamic" >&2
+                  exit 1
+              fi
+              path=$(awk '/^\[tool\.hatch\.version\]/{f=1; next} /^\[/{f=0} f' pyproject.toml \
+                  | sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*["'\'']\([^"'\'']*\)["'\''][[:space:]]*$/\1/p')
+              if [[ $path != "xqute/__init__.py" ]]; then
+                  echo "versionchecker: [tool.hatch.version] path must be \"xqute/__init__.py\", got \"${path:-none}\"" >&2
+                  exit 1
+              fi
+              version=$(sed -n 's/^__version__[[:space:]]*=[[:space:]]*["'\'']\([^"'\'']*\)["'\''].*/\1/p' "$path")
+              if [[ -z $version ]]; then
+                  echo "versionchecker: cannot read __version__ from $path" >&2
+                  exit 1
+              fi
+              echo "$version"
         pass_filenames: false
         files: ^pyproject\.toml|xqute/__init__\.py$
     -   id: pytest

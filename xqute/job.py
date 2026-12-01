@@ -193,7 +193,21 @@ class Job:
             )
             self._status = stat
             if flush:
-                await self.status_file.a_write_text(str(stat))
+                # The status file has two writers: this process (INIT, QUEUED,
+                # SUBMITTED, KILLING) and the job's wrapper script, whose EXIT
+                # trap writes RUNNING and then FINISHED/FAILED. Without
+                # monotonicity, a late SUBMITTED write here can overwrite the
+                # wrapper's FINISHED, so the poller never sees the job finish.
+                # Statuses are ordered such that a write may only move the file
+                # forward. FAILED (7) still outranks FINISHED (6), so a real
+                # failure can overwrite a success.
+                try:
+                    on_disk = int(await self.status_file.a_read_text())
+                except Exception:
+                    # Missing or unreadable/corrupt file: no constraint.
+                    on_disk = None
+                if on_disk is None or stat >= on_disk:
+                    await self.status_file.a_write_text(str(stat))
 
     async def get_rc(self) -> int:
         """The return code of the job"""

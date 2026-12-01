@@ -48,8 +48,8 @@ class GbatchScheduler(Scheduler):
         project: GCP project ID
         location: GCP location (e.g. us-central1)
         volumes: GCS path to mount (e.g. gs://my-bucket:/mnt/my-bucket)
-            You can pass a list of mounts.
-            You can also use named mount like `NAME=gs://bucket/dir`
+            You can pass a list of mounts. Read-only mode (:ro) is not supported.
+            You can also use named mount like `NAME[:rw]=gs://bucket/dir`
             then it will be mounted to `/mnt/disks/NAME` in the container.
             You can use environment variable `NAME` in your job scripts to
             refer to the mounted path.
@@ -105,6 +105,7 @@ class GbatchScheduler(Scheduler):
         "runnable_index",
         "_path_envs",
         "_kwargs",
+        "_kwargs_orig",
     )
 
     def __init__(
@@ -185,8 +186,8 @@ class GbatchScheduler(Scheduler):
             task_groups[0] = {}
 
         task_spec = task_groups[0].setdefault("taskSpec", {})
-        volumes: list[dict] = task_spec.setdefault("volumes", [])
-        if not isinstance(volumes, list):
+        task_volumes: list[dict] = task_spec.setdefault("volumes", [])
+        if not isinstance(task_volumes, list):
             raise ValueError(
                 "'taskGroups[0].taskSpec.volumes' should be a list for "
                 "gbatch configuration."
@@ -273,9 +274,6 @@ class GbatchScheduler(Scheduler):
             if not network_interface:
                 network_interface.append({})
             network_interface = network_interface[0]
-            network = network
-            subnetwork = subnetwork
-            no_external_ip_address = no_external_ip_address
             if network:
                 network_interface.setdefault("network", network)
             if subnetwork:
@@ -306,9 +304,16 @@ class GbatchScheduler(Scheduler):
             "mount_as_cwd": mount_as_cwd,
             "workdir": kwargs.get("workdir"),
             "mounted_workdir": kwargs.get("mounted_workdir"),
+            # Snapshot of the volumes given via config, so post_init() can
+            # rebuild the config list instead of appending to it.
+            "config_volumes": list(task_volumes),
         }
+        self._kwargs_orig = dict(self._kwargs)
 
     async def post_init(self):
+        # post_init() mutates _kwargs below; reset it so a repeated call
+        # derives everything from the original arguments again.
+        self._kwargs = dict(self._kwargs_orig)
         mount: list[str] = self._kwargs["mount"] or []
         if not isinstance(mount, Sequence) or isinstance(mount, str):
             mount = [mount]
@@ -319,10 +324,17 @@ class GbatchScheduler(Scheduler):
         if mount_as_cwd:
             mount.insert(0, f"{mount_as_cwd}:{self.DEFAULT_MOUNTED_ROOT}/.cwd")
 
+        mount_modes: dict[Path, str] = {}
         mounts, self._path_envs = await sanitize_mounts(
             mount,
             self.DEFAULT_MOUNTED_ROOT,
+            mount_modes=mount_modes,
         )
+        for mounted, mode in mount_modes.items():
+            if mode == "ro":
+                raise ValueError(
+                    f"Cloud Batch cannot honor read-only mount: {mounted}"
+                )
 
         workdir_path = PanPath(self._kwargs["workdir"] or DEFAULT_WORKDIR_NAME)
         if mount_as_cwd:
@@ -394,7 +406,8 @@ class GbatchScheduler(Scheduler):
                 "'gbatch' scheduler requires google cloud storage 'workdir'."
             )
 
-        volumes: list[dict] = self.config["taskGroups"][0]["taskSpec"]["volumes"]
+        # Rebuild from scratch so a repeated post_init() doesn't duplicate
+        volumes: list[dict] = list(self._kwargs["config_volumes"])
 
         for host, mounted in mounts:
             if not isinstance(host, GSPath):
@@ -418,6 +431,8 @@ class GbatchScheduler(Scheduler):
                     "mountPath": str(self.workdir.mounted),
                 },
             )
+
+        self.config["taskGroups"][0]["taskSpec"]["volumes"] = volumes
 
     async def job_config_file(self, job: Job) -> SpecPath:
         base = f"job.wrapped.{self.name}.json"

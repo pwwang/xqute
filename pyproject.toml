@@ -6,12 +6,17 @@ authors = [{name = "pwwang", email = "pwwang@pwwang.com"}]
 license = {text = "MIT"}
 readme = "README.md"
 requires-python = ">=3.9"
+classifiers = [
+    "Operating System :: POSIX",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+]
 dependencies = [
     "simplug>=0.5",
     "rich>=14",
     "uvloop>=0",
     "panpath>=0.4",
-    "argx>=0.4",
     "aiofiles>=23.0.0",
 ]
 

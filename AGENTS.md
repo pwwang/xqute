@@ -4,7 +4,7 @@ This file contains guidelines and commands for AI coding agents working in the x
 
 ## Project Overview
 
-Xqute is a Python job management system with async-first design, supporting multiple scheduler backends (Local, SGE, Slurm, SSH, Google Batch, Containers). It uses Poetry for dependency management and follows Python best practices.
+Xqute is a Python job management system with async-first design, supporting multiple scheduler backends (Local, SGE, Slurm, SSH, Google Batch, Containers). It uses uv for dependency management and hatchling for builds.
 
 ## Build/Test/Lint Commands
 
@@ -40,9 +40,6 @@ uv run pre-commit run --all-files
 
 ### Development Workflow
 ```bash
-# Start development shell
-uv shell
-
 # Build package
 uv build
 
@@ -146,7 +143,7 @@ pytest -n auto
 ## Configuration Files
 
 ### Key Files
-- `pyproject.toml`: Main configuration (Poetry, Black, pytest, mypy)
+- `pyproject.toml`: Main configuration (uv, hatchling, Black, pytest, mypy)
 - `tox.ini`: flake8 configuration
 - `.pre-commit-config.yaml`: Pre-commit hooks
 - `.coveragerc`: Coverage settings
@@ -209,8 +206,7 @@ job.error_strategy = JobErrorStrategy.RETRY
 
 ## Version Management
 
-- Version defined in both `pyproject.toml` and `xqute/__init__.py`
-- Use pre-commit hook to ensure version consistency
+- Version defined in `xqute/__init__.py` and read by hatchling via `pyproject.toml`
 - Follow semantic versioning (MAJOR.MINOR.PATCH)
 
 ## CI/CD

@@ -27,6 +27,7 @@ Xqute uses a hook-based plugin system that allows you to:
 |------|------|-------------|
 | `on_job_init` | async | Called when a job is created |
 | `on_job_queued` | async | Called when job is queued |
+| `on_job_submitting` | async | Called when job is about to be submitted |
 | `on_job_submitted` | async | Called after job is submitted |
 | `on_job_started` | async | Called when job starts running |
 | `on_job_polling` | async | Called during status polling |
@@ -48,12 +49,12 @@ Xqute uses a hook-based plugin system that allows you to:
 ### Basic Plugin Structure
 
 ```python
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 @pm.impl
-def on_init(scheduler):
+def on_init(xqute):
     """Called when scheduler is initialized"""
-    print(f"Scheduler {scheduler.name} initialized")
+    print(f"Scheduler {xqute.name} initialized")
 
 @pm.impl
 async def on_job_submitted(scheduler, job):
@@ -67,7 +68,7 @@ Create a file `myplugin.py`:
 
 ```python
 """Custom plugin for Xqute"""
-from xqute import simplug as pm
+from xqute import plugin as pm
 from xqute.defaults import JobStatus
 import logging
 
@@ -75,9 +76,9 @@ import logging
 logger = logging.getLogger('myplugin')
 
 @pm.impl
-def on_init(scheduler):
+def on_init(xqute):
     """Initialize plugin with scheduler"""
-    logger.info(f"MyPlugin loaded for {scheduler.name}")
+    logger.info(f"MyPlugin loaded for {xqute.name}")
 
 @pm.impl
 async def on_job_init(scheduler, job):
@@ -172,7 +173,7 @@ xqute = Xqute(plugins=['-myplugin'])
 """Send email notifications for job completion"""
 import smtplib
 from email.mime.text import MIMEText
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 SMTP_SERVER = 'smtp.example.com'
 SMTP_PORT = 587
@@ -205,7 +206,7 @@ async def on_job_failed(scheduler, job):
 ```python
 """Log job information to database"""
 import sqlite3
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 DB_PATH = 'jobs.db'
 
@@ -253,7 +254,7 @@ async def on_job_succeeded(scheduler, job):
 ```python
 """Send Slack notifications"""
 import requests
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 SLACK_WEBHOOK = 'https://hooks.slack.com/services/YOUR/WEBHOOK/URL'
 
@@ -276,7 +277,7 @@ async def on_job_succeeded(scheduler, job):
 
 ```python
 """Wrap job commands with additional setup"""
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 @pm.impl
 def on_jobcmd_init(scheduler, job):
@@ -312,7 +313,7 @@ echo "Job {job.index} completed"
 """Monitor job resource usage"""
 import psutil
 import time
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 MONITOR_FILE = 'job_resources.txt'
 
@@ -337,7 +338,7 @@ async def on_job_polling(scheduler, job, counter):
 
 ```python
 """Conditionally submit jobs based on criteria"""
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 @pm.impl
 async def on_job_submitting(scheduler, job):
@@ -381,7 +382,7 @@ async def on_job_submitted(scheduler, job):
 
 # Sync: Use for simple operations
 @pm.impl
-def on_init(scheduler):
+def on_init(xqute):
     print("Initialized")
 ```
 
@@ -392,12 +393,12 @@ Multiple plugins can implement the same hook. They execute in import order:
 ```python
 # plugin1.py
 @pm.impl
-def on_init(scheduler):
+def on_init(xqute):
     print("First")
 
 # plugin2.py
 @pm.impl
-def on_init(scheduler):
+def on_init(xqute):
     print("Second")
 
 # Output when imported:
@@ -451,10 +452,10 @@ xqute-myplugin/
 
 ```python
 """Xqute plugin for custom functionality"""
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 @pm.impl
-def on_init(scheduler):
+def on_init(xqute):
     print("MyPlugin loaded")
 ```
 
@@ -492,17 +493,19 @@ xqute = Xqute(plugins=['myplugin'])
 
 ```python
 import pytest
-from xqute import Xqute, simplug as pm
+from xqute import Xqute, plugin as pm
 
 # Define test plugin
 @pm.impl
-def on_init(scheduler):
-    scheduler.test_flag = True
+def on_init(xqute):
+    xqute.test_flag = True
+
+pm.register(__name__)
 
 async def test_plugin():
     xqute = Xqute()
-    assert hasattr(xqute.scheduler, 'test_flag')
-    assert xqute.scheduler.test_flag is True
+    assert hasattr(xqute, 'test_flag')
+    assert xqute.test_flag is True
 ```
 
 ### Integration Testing

@@ -11,8 +11,6 @@ from xqute.defaults import JobStatus
 from xqute.schedulers.local_scheduler import LocalScheduler
 from .conftest import BUCKET
 
-Xqute.EMPTY_BUFFER_SLEEP_TIME = 0.1
-
 
 class EchoPlugin:
     @plugin.impl
@@ -118,6 +116,8 @@ async def test_del_without_stop_feeding(tmp_path, caplog):
 
 
 async def test_xqute_cloud_workdir(request):
+    assert os.environ.get("STORAGE_EMULATOR_HOST", "").startswith("http://127.0.0.1:")
+    assert "GOOGLE_APPLICATION_CREDENTIALS" not in os.environ
     # generate a unique request id based on sys.executable and the python version
     requestid = (
         hash((request.node.name, sys.executable, sys.version_info)) & 0xFFFFFFFF
@@ -173,6 +173,23 @@ async def test_cancel_shutdown(tmp_path, caplog, capsys):
         await xqute.run_until_complete()
         assert capsys.readouterr().out.count("Cancelling shutdown") == 1
         assert caplog.text.count("Got signal 'SIGTERM'") == 1
+
+
+async def test_fast_jobs_all_finish(tmp_path):
+    """Jobs that finish before the poller sees RUNNING must not be lost."""
+    # The wrapper writes RUNNING and FINISHED/FAILED itself, while xqute writes
+    # SUBMITTED after submit_job returns. If the late SUBMITTED write is not
+    # rejected as a downgrade, it overwrites the wrapper's FINISHED and
+    # run_until_complete() never returns.
+    xqute = Xqute("local", forks=4, workdir=tmp_path)
+    for _ in range(24):
+        await xqute.feed(["true"])
+
+    await asyncio.wait_for(xqute.run_until_complete(), timeout=60)
+
+    assert [job._status for job in xqute.jobs] == [JobStatus.FINISHED] * 24
+    for job in xqute.jobs:
+        assert int(await job.status_file.a_read_text()) == JobStatus.FINISHED
 
 
 async def test_job_failed_hook(tmp_path, caplog, capsys):

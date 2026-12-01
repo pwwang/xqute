@@ -505,6 +505,103 @@ async def test_named_mount_is_not_gs_path(workdir):
         await sched.post_init()
 
 
+@pytest.mark.parametrize("mode", ["", ":rw"])
+async def test_gbatch_accepts_rw_modes_without_changing_mount_path(mode):
+    scheduler = GbatchScheduler(
+        project="p",
+        location="us-central1",
+        workdir="gs://bucket/wd",
+        mount=f"gs://bucket/data:/mnt/data{mode}",
+    )
+    await scheduler.post_init()
+    assert scheduler.config["taskGroups"][0]["taskSpec"]["volumes"][-1] == {
+        "gcs": {"remotePath": "bucket/data"},
+        "mountPath": "/mnt/data",
+    }
+
+
+@pytest.mark.parametrize(
+    "mount",
+    ["gs://bucket/data:/mnt/data:ro", "DATA:ro=gs://bucket/data"],
+)
+async def test_gbatch_rejects_read_only_mode(mount):
+    scheduler = GbatchScheduler(
+        project="p",
+        location="us-central1",
+        workdir="gs://bucket/wd",
+        mount=mount,
+    )
+    with pytest.raises(ValueError, match="(?i)(cloud batch|gbatch).*read.only"):
+        await scheduler.post_init()
+
+
+async def test_gbatch_accepts_named_rw_mode():
+    scheduler = GbatchScheduler(
+        project="p",
+        location="us-central1",
+        workdir="gs://bucket/wd",
+        mount="DATA:rw=gs://bucket/data",
+    )
+    await scheduler.post_init()
+    assert scheduler.config["taskGroups"][0]["taskSpec"]["volumes"][-1] == {
+        "gcs": {"remotePath": "bucket/data"},
+        "mountPath": "/mnt/disks/NAMED_MOUNTS/DATA",
+    }
+    assert scheduler._path_envs == {"DATA": "/mnt/disks/NAMED_MOUNTS/DATA"}
+
+
+@pytest.mark.parametrize("parameter", ["volumes", "mount"])
+async def test_mount_aliases_add_gcs_volume(parameter):
+    mounts = ["gs://bucket/data:/mnt/data"]
+    scheduler = GbatchScheduler(
+        project="p",
+        location="us-central1",
+        workdir="gs://bucket/wd",
+        **{parameter: mounts},
+    )
+    assert scheduler._kwargs["mount"] == mounts
+    await scheduler.post_init()
+    assert scheduler.config["taskGroups"][0]["taskSpec"]["volumes"] == [
+        {"gcs": {"remotePath": "bucket/wd"}, "mountPath": "/mnt/disks/.xqute"},
+        {"gcs": {"remotePath": "bucket/data"}, "mountPath": "/mnt/data"},
+    ]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"workdir": "gs://bucket/wd"}, {"mount_as_cwd": "gs://bucket"}],
+    ids=["plain", "mount_as_cwd"],
+)
+async def test_post_init_is_idempotent(kwargs):
+    """A repeated post_init() must not duplicate volumes."""
+    scheduler = GbatchScheduler(
+        project="p",
+        location="us-central1",
+        mount="gs://bucket/data:/mnt/data",
+        taskGroups=[
+            {
+                "taskSpec": {
+                    "volumes": [
+                        {
+                            "gcs": {"remotePath": "bucket/keep"},
+                            "mountPath": "/mnt/keep",
+                        }
+                    ]
+                }
+            }
+        ],
+        **kwargs,
+    )
+    await scheduler.post_init()
+    first = list(scheduler.config["taskGroups"][0]["taskSpec"]["volumes"])
+    await scheduler.post_init()
+    assert scheduler.config["taskGroups"][0]["taskSpec"]["volumes"] == first
+    data_volume = {"gcs": {"remotePath": "bucket/data"}, "mountPath": "/mnt/data"}
+    keep_volume = {"gcs": {"remotePath": "bucket/keep"}, "mountPath": "/mnt/keep"}
+    assert first.count(data_volume) == 1
+    assert first.count(keep_volume) == 1
+
+
 def test_init_scheduler_using_mount_and_volumes():
     expected_msg = (
         "You can't specify both 'mount' and 'volumes' arguments. "

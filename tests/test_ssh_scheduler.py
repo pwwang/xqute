@@ -1,5 +1,9 @@
 import os
+import signal
 import stat
+import subprocess  # nosec B404
+import sys
+import time
 import pytest
 from pathlib import Path
 
@@ -15,6 +19,51 @@ def setup_module():
     for cmd in (ssh,):
         st = os.stat(str(cmd))
         os.chmod(str(cmd), st.st_mode | stat.S_IEXEC)
+
+
+def test_submitter_returns_before_job_finishes(tmp_path):
+    submitter = (
+        Path(__file__).parent.parent
+        / "xqute/schedulers/ssh_scheduler/submitter.py"
+    )
+    started = time.monotonic()
+    result = subprocess.run(  # nosec B603
+        [sys.executable, submitter, "myserver", tmp_path, "sleep", "3"],
+        capture_output=True,
+        check=True,
+    )
+    elapsed = time.monotonic() - started
+    pid, server = result.stdout.decode().split("@", 1)
+    try:
+        assert server == "myserver"
+        assert elapsed < 1
+    finally:
+        try:
+            os.killpg(int(pid), signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def test_submitter_reports_immediate_failure(tmp_path):
+    submitter = (
+        Path(__file__).parent.parent
+        / "xqute/schedulers/ssh_scheduler/submitter.py"
+    )
+    result = subprocess.run(  # nosec B603
+        [
+            sys.executable,
+            submitter,
+            "myserver",
+            tmp_path,
+            "sh",
+            "-c",
+            "printf out; printf err >&2; exit 7",
+        ],
+        capture_output=True,
+    )
+    assert result.returncode == 7
+    assert result.stdout.decode().split("@", 1)[1] == "myserver"
+    assert result.stderr == b"STDOUT: out\nSTDERR: err"
 
 
 async def test_job(tmp_path):

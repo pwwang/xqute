@@ -147,20 +147,3 @@ class LocalScheduler(Scheduler):
             return True
 
         return status < JobStatus.RUNNING
-
-    @property
-    def jobcmd_wrapper_init(self) -> str:
-        """The init script for the job command wrapper"""
-        wrapper_init = super().jobcmd_wrapper_init
-        wrapper_init += "\n"
-        # give some time for xqute to update job status to submitted first
-        wrapper_init += "sleep 1\n"
-        return wrapper_init
-
-    def jobcmd_prep(self, job) -> str:
-        """The job command preparation"""
-        codes = super().jobcmd_prep(job)
-        codes += "\n"
-        # give some time for xqute to update job status to running
-        codes += "sleep 1\n"
-        return codes

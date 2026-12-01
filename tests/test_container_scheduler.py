@@ -129,6 +129,37 @@ async def test_named_volume_handling(temp_workdir, mock_bin_path):
     assert f"export DIR={shlex.quote(scheduler._path_envs['DIR'])}" in init_cmd
     assert f"export FILE={shlex.quote(scheduler._path_envs['FILE'])}" in init_cmd
 
+
+@pytest.mark.parametrize("runtime, flag", [("docker", "-v"), ("apptainer", "--bind")])
+async def test_named_volume_modes(temp_workdir, mock_bin_path, runtime, flag):
+    """Named mounts accept :ro and :rw and pass them through to runtime bindings."""
+    host_dir = temp_workdir / "dir1"
+    await host_dir.a_mkdir(parents=True, exist_ok=True)
+    host_file = temp_workdir / "dir2" / "file.txt"
+    await host_file.parent.a_mkdir(parents=True, exist_ok=True)
+    await host_file.a_write_text("test content")
+    scheduler = ContainerScheduler(
+        image="ubuntu:20.04",
+        workdir=temp_workdir,
+        volumes=[f"DIR:rw={host_dir}", f"FILE:ro={host_file}"],
+        bin=f"{mock_bin_path}/{runtime}",
+    )
+    await scheduler.post_init()
+
+    root = ContainerScheduler.DEFAULT_MOUNTED_ROOT
+    assert f"{host_dir}:{root}/NAMED_MOUNTS/DIR:rw" in scheduler.volumes
+    assert f"{host_file.parent}:{root}/NAMED_MOUNTS/FILE/dir2:ro" in scheduler.volumes
+
+    job = await scheduler.create_job(0, ["echo", "Hello"])
+    command = shlex.split(scheduler.jobcmd_shebang(job))
+    bindings = [command[i + 1] for i, item in enumerate(command) if item == flag]
+    assert f"{host_dir}:{root}/NAMED_MOUNTS/DIR:rw" in bindings
+    assert f"{host_file.parent}:{root}/NAMED_MOUNTS/FILE/dir2:ro" in bindings
+
+    init_cmd = scheduler.jobcmd_init(job)
+    assert f"export DIR={root}/NAMED_MOUNTS/DIR" in init_cmd
+    assert f"export FILE={root}/NAMED_MOUNTS/FILE/dir2/file.txt" in init_cmd
+
     # sched = ContainerScheduler(
     #     image="ubuntu:20.04",
     #     workdir=temp_workdir,
@@ -136,6 +167,26 @@ async def test_named_volume_handling(temp_workdir, mock_bin_path):
     # )
     # with pytest.raises(FileNotFoundError):
     #     await sched.post_init()
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{}, {"volume_as_cwd": "/work"}],
+    ids=["plain", "volume_as_cwd"],
+)
+async def test_post_init_is_idempotent(mock_bin_path, kwargs):
+    """A repeated post_init() must not duplicate mounts."""
+    scheduler = ContainerScheduler(
+        image="ubuntu:20.04",
+        volumes=["/data:/mnt/data:ro"],
+        bin=mock_bin_path + "/docker",
+        **kwargs,
+    )
+    await scheduler.post_init()
+    first = list(scheduler.volumes)
+    await scheduler.post_init()
+    assert scheduler.volumes == first
+    assert scheduler.volumes.count("/data:/mnt/data:ro") == 1
 
 
 async def test_volume_as_cwd_no_workdir(mock_bin_path):
@@ -225,6 +276,49 @@ async def test_jobcmd_shebang_docker(temp_workdir, mock_bin_path):
     assert "-v /tmp:/container" in shebang
     assert "--workdir" in shebang
     assert "ubuntu:20.04" in shebang
+
+
+@pytest.mark.parametrize("runtime, flag", [("docker", "-v"), ("apptainer", "--bind")])
+async def test_jobcmd_shebang_preserves_volume_modes(
+    mock_bin_path, temp_workdir, runtime, flag
+):
+    scheduler = ContainerScheduler(
+        image="ubuntu:20.04",
+        bin=f"{mock_bin_path}/{runtime}",
+        workdir=temp_workdir,
+        volumes=[
+            "/read:/container/read:ro",
+            "/write:/container/write:rw",
+            "/default:/container/default",
+            "a:/container/letter:ro",
+        ],
+    )
+    await scheduler.post_init()
+    command = shlex.split(scheduler.jobcmd_shebang(MagicMock(envs={})))
+    bindings = [command[i + 1] for i, item in enumerate(command) if item == flag]
+    assert "/read:/container/read:ro" in bindings
+    assert "/write:/container/write:rw" in bindings
+    assert "/default:/container/default" in bindings
+    assert "a:/container/letter:ro" in bindings
+
+
+async def test_jobcmd_shebang_preserves_nested_modes(mock_bin_path, temp_workdir):
+    scheduler = ContainerScheduler(
+        image="ubuntu:20.04",
+        bin=f"{mock_bin_path}/docker",
+        workdir=temp_workdir,
+        volumes=[
+            "/data:/mnt/data",
+            "/data/sub:/mnt/data/sub:ro",
+            "/data/sub/leaf:/mnt/data/sub/leaf:rw",
+        ],
+    )
+    await scheduler.post_init()
+    command = shlex.split(scheduler.jobcmd_shebang(MagicMock(envs={})))
+    bindings = [command[i + 1] for i, item in enumerate(command) if item == "-v"]
+    assert "/data:/mnt/data" in bindings
+    assert "/data/sub:/mnt/data/sub:ro" in bindings
+    assert "/data/sub/leaf:/mnt/data/sub/leaf:rw" in bindings
 
 
 async def test_jobcmd_shebang_apptainer(mock_bin_path, temp_workdir):

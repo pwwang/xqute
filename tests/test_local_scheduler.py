@@ -116,3 +116,19 @@ async def test_job_fails_before_running_status_running(tmp_path):
     await job.set_jid(await _dead_pid())
     await job.status_file.a_write_text(str(JobStatus.RUNNING))
     assert await scheduler.job_fails_before_running(job) is False
+
+
+async def test_set_status_is_monotonic(tmp_path):
+    scheduler = LocalScheduler(tmp_path)
+    job = await scheduler.create_job(0, ["true"])
+
+    await job.set_status(JobStatus.FINISHED)
+    assert int(await job.status_file.a_read_text()) == JobStatus.FINISHED
+
+    # A late SUBMITTED must not downgrade the file written by the wrapper.
+    await job.set_status(JobStatus.SUBMITTED)
+    assert int(await job.status_file.a_read_text()) == JobStatus.FINISHED
+
+    # FAILED outranks FINISHED, so a real failure is still recorded.
+    await job.set_status(JobStatus.FAILED)
+    assert int(await job.status_file.a_read_text()) == JobStatus.FAILED
