@@ -167,3 +167,4 @@ gha-creds-*.json
 /cache/
 /plan/
 .superpowers/
+.ruff_cache/
