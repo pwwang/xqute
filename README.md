@@ -113,14 +113,14 @@ xqute = Xqute(
     forks=100,
     scheduler_opts={
         "servers": {
-            "node1": {"user": "alice", "host": "node1.example.com", "keyfile": "/home/alice/.ssh/id_rsa"},
-            "node2": {"user": "alice", "host": "node2.example.com", "keyfile": "/home/alice/.ssh/id_rsa"},
+            "node1.example.com": {"user": "alice", "keyfile": "/home/alice/.ssh/id_rsa"},
+            "node2.example.com": {"user": "alice", "keyfile": "/home/alice/.ssh/id_rsa"},
         }
     },
 )
 ```
 
-> **Note:** SSH servers must share the same filesystem and use key-based auth.
+> **Note:** Each `servers` dictionary key is the hostname. SSH servers must share the same filesystem and use key-based auth.
 
 ### Google Cloud Batch
 

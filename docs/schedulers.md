@@ -276,15 +276,13 @@ xqute = Xqute(
     forks=100,
     scheduler_opts={
         'servers': {
-            'server1': {
+            'server1.example.com': {
                 'user': 'username',
-                'host': 'server1.example.com',
                 'port': 22,
                 'keyfile': '/path/to/keyfile',
             },
-            'server2': {
+            'server2.example.com': {
                 'user': 'username',
-                'host': 'server2.example.com',
             },
         }
     }
@@ -308,17 +306,15 @@ xqute = Xqute(
 
         # Server configuration
         'servers': {
-            'server1': {
+            'server1.example.com': {
                 'user': 'username',
-                'host': 'server1.example.com',
                 'port': 22,
                 'keyfile': '/path/to/keyfile',
                 'ctrl_persist': 600,  # Connection persistence
                 'ctrl_dir': '/tmp/ssh',
             },
-            'server2': {
+            'server2.example.com': {
                 'user': 'username',
-                'host': 'server2.example.com',
             },
         }
     }
@@ -327,10 +323,11 @@ xqute = Xqute(
 
 ### Server Configuration
 
+Each key in the `servers` dictionary is the server hostname.
+
 | Parameter | Description | Example |
 |-----------|-------------|---------|
 | `user` | SSH username | `'username'` |
-| `host` | Server hostname | `'server1.example.com'` |
 | `port` | SSH port | `22` |
 | `keyfile` | SSH private key path | `'/path/to/key'` |
 | `ctrl_persist` | Keep-alive time (seconds) | `600` |

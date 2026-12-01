@@ -162,9 +162,8 @@ xqute = Xqute(
     forks=100,
     scheduler_opts={
         "servers": {
-            "node1": {
+            "node1.example.com": {
                 "user": "alice",
-                "host": "node1.example.com",
                 "keyfile": "...",
             },
         },
@@ -172,7 +171,7 @@ xqute = Xqute(
 )
 ```
 
-Pool of Linux servers. Key-based auth.
+Pool of Linux servers. Each `servers` dictionary key is the hostname. Key-based auth.
 
 </div>
 
