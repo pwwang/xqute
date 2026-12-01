@@ -68,6 +68,7 @@ class ContainerScheduler(LocalScheduler):
         "_container_type",
         "_path_envs",
         "_kwargs",
+        "_kwargs_orig",
     )
 
     def __init__(
@@ -139,9 +140,13 @@ class ContainerScheduler(LocalScheduler):
             "workdir": kwargs.get("workdir"),
             "mounted_workdir": kwargs.get("mounted_workdir"),
         }
+        self._kwargs_orig = dict(self._kwargs)
 
     async def post_init(self):
         """Post initialization to handle mounts and workdir"""
+        # post_init() mutates _kwargs below; reset it so a repeated call
+        # derives everything from the original arguments again.
+        self._kwargs = dict(self._kwargs_orig)
         volumes: list[str] = self._kwargs["volumes"] or []
         if not isinstance(volumes, Sequence) or isinstance(volumes, str):
             volumes = [volumes]
@@ -225,6 +230,8 @@ class ContainerScheduler(LocalScheduler):
             mounted=self._kwargs["mounted_workdir"],
         )
 
+        # Rebuild from scratch so a repeated post_init() doesn't duplicate
+        self.volumes = []
         for host, mounted in mounts:
             mode = mount_modes.get(mounted)
             self.volumes.append(f"{host}:{mounted}" + (f":{mode}" if mode else ""))

@@ -548,6 +548,41 @@ async def test_mount_aliases_add_gcs_volume(parameter):
     ]
 
 
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"workdir": "gs://bucket/wd"}, {"mount_as_cwd": "gs://bucket"}],
+    ids=["plain", "mount_as_cwd"],
+)
+async def test_post_init_is_idempotent(kwargs):
+    """A repeated post_init() must not duplicate volumes"""
+    scheduler = GbatchScheduler(
+        project="p",
+        location="us-central1",
+        mount="gs://bucket/data:/mnt/data",
+        taskGroups=[
+            {
+                "taskSpec": {
+                    "volumes": [
+                        {
+                            "gcs": {"remotePath": "bucket/keep"},
+                            "mountPath": "/mnt/keep",
+                        }
+                    ]
+                }
+            }
+        ],
+        **kwargs,
+    )
+    await scheduler.post_init()
+    first = list(scheduler.config["taskGroups"][0]["taskSpec"]["volumes"])
+    await scheduler.post_init()
+    assert scheduler.config["taskGroups"][0]["taskSpec"]["volumes"] == first
+    data_volume = {"gcs": {"remotePath": "bucket/data"}, "mountPath": "/mnt/data"}
+    keep_volume = {"gcs": {"remotePath": "bucket/keep"}, "mountPath": "/mnt/keep"}
+    assert first.count(data_volume) == 1
+    assert first.count(keep_volume) == 1
+
+
 def test_init_scheduler_using_mount_and_volumes():
     expected_msg = (
         "You can't specify both 'mount' and 'volumes' arguments. "

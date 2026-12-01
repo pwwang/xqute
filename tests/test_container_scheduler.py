@@ -138,6 +138,26 @@ async def test_named_volume_handling(temp_workdir, mock_bin_path):
     #     await sched.post_init()
 
 
+@pytest.mark.parametrize(
+    "kwargs",
+    [{}, {"volume_as_cwd": "/tmp"}],
+    ids=["plain", "volume_as_cwd"],
+)
+async def test_post_init_is_idempotent(mock_bin_path, kwargs):
+    """A repeated post_init() must not duplicate mounts"""
+    scheduler = ContainerScheduler(
+        image="ubuntu:20.04",
+        volumes=["/data:/mnt/data:ro"],
+        bin=mock_bin_path + "/docker",
+        **kwargs,
+    )
+    await scheduler.post_init()
+    first = list(scheduler.volumes)
+    await scheduler.post_init()
+    assert scheduler.volumes == first
+    assert scheduler.volumes.count("/data:/mnt/data:ro") == 1
+
+
 async def test_volume_as_cwd_no_workdir(mock_bin_path):
     """Test that volume_as_cwd without workdir"""
     scheduler = ContainerScheduler(
