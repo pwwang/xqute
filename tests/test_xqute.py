@@ -115,6 +115,8 @@ async def test_del_without_stop_feeding(tmp_path, caplog):
 
 
 async def test_xqute_cloud_workdir(request):
+    assert os.environ.get("STORAGE_EMULATOR_HOST", "").startswith("http://127.0.0.1:")
+    assert "GOOGLE_APPLICATION_CREDENTIALS" not in os.environ
     # generate a unique request id based on sys.executable and the python version
     requestid = (
         hash((request.node.name, sys.executable, sys.version_info)) & 0xFFFFFFFF
