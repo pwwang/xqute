@@ -75,9 +75,13 @@ async def sanitize_mounts(
             path = mount.split("://", 1)[-1]
             parts = path.split(":", 2)
             if len(parts) == 3:
-                raise ValueError(
-                    "per-volume modes are not supported; drop the :mode suffix"
-                )
+                # A Windows drive letter is not a mount mode: r"C:\data:/mnt/data"
+                # has three colon-separated fields but only one of them is a drive.
+                windows_host = len(parts[0]) == 1 and parts[1][:1] in ("/", "\\")
+                if not windows_host:
+                    raise ValueError(
+                        "per-volume modes are not supported; drop the :mode suffix"
+                    )
             host_path, mount_path = mount.rpartition(":")[::2]
             if not host_path or not mount_path:
                 raise ValueError(

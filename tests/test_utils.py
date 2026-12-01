@@ -118,6 +118,14 @@ async def test_sanitize_mounts_nested_unrelated_hosts():
     assert named_mounts == {}
 
 
+@pytest.mark.parametrize("host", ["C:/data", r"C:\data"])
+async def test_sanitize_mounts_windows_drive_is_not_a_mode(host):
+    """A drive letter must not be mistaken for a `:mode` suffix."""
+    mounts, named_mounts = await sanitize_mounts([f"{host}:/mnt/data"], "/root")
+    assert [(str(h), str(m)) for h, m in mounts] == [(host, "/mnt/data")]
+    assert named_mounts == {}
+
+
 async def test_sanitize_mounts_relative_mounts():
     # longer one is silently removed because it is a subpath of the shorter one
     sans_mounts, named_mounts_dict = await sanitize_mounts(
