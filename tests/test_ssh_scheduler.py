@@ -1,7 +1,7 @@
 import os
 import signal
 import stat
-import subprocess
+import subprocess  # nosec B404
 import sys
 import time
 import pytest
@@ -27,7 +27,7 @@ def test_submitter_returns_before_job_finishes(tmp_path):
         / "xqute/schedulers/ssh_scheduler/submitter.py"
     )
     started = time.monotonic()
-    result = subprocess.run(
+    result = subprocess.run(  # nosec B603
         [sys.executable, submitter, "myserver", tmp_path, "sleep", "3"],
         capture_output=True,
         check=True,
@@ -49,7 +49,7 @@ def test_submitter_reports_immediate_failure(tmp_path):
         Path(__file__).parent.parent
         / "xqute/schedulers/ssh_scheduler/submitter.py"
     )
-    result = subprocess.run(
+    result = subprocess.run(  # nosec B603
         [
             sys.executable,
             submitter,

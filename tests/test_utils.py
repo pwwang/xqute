@@ -170,7 +170,7 @@ async def test_sanitize_mounts_reports_modes_separately():
         "/root",
         mount_modes=modes,
     )
-    assert all(type(mount) is tuple and len(mount) == 2 for mount in mounts)
+    assert all(isinstance(mount, tuple) and len(mount) == 2 for mount in mounts)
     assert modes == {
         Path("/mnt/a"): "ro",
         Path("/mnt/b"): "rw",

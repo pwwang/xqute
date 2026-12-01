@@ -573,7 +573,7 @@ async def test_mount_aliases_add_gcs_volume(parameter):
     ids=["plain", "mount_as_cwd"],
 )
 async def test_post_init_is_idempotent(kwargs):
-    """A repeated post_init() must not duplicate volumes"""
+    """A repeated post_init() must not duplicate volumes."""
     scheduler = GbatchScheduler(
         project="p",
         location="us-central1",

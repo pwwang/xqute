@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import os
-import subprocess
+import subprocess  # nosec B404
 import sys
 
 import pytest
 
 
 def run_python(code: str, env: dict[str, str] | None = None) -> str:
-    result = subprocess.run(
+    result = subprocess.run(  # nosec B603
         [sys.executable, "-c", code],
         env=env,
         capture_output=True,
@@ -51,4 +51,4 @@ print(DEFAULT_CLOUD_FSPATH)
 """,
         env,
     )
-    assert output == f"/tmp/xqute_cloud_cache_{suffix}"
+    assert output == os.path.join(os.sep, "tmp", f"xqute_cloud_cache_{suffix}")

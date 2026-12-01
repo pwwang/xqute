@@ -176,13 +176,11 @@ async def test_cancel_shutdown(tmp_path, caplog, capsys):
 
 
 async def test_fast_jobs_all_finish(tmp_path):
-    """Jobs that finish before the poller sees RUNNING must not be lost.
-
-    The wrapper writes RUNNING and FINISHED/FAILED itself, while xqute writes
-    SUBMITTED after submit_job returns. If the late SUBMITTED write is not
-    rejected as a downgrade, it overwrites the wrapper's FINISHED and
-    run_until_complete() never returns.
-    """
+    """Jobs that finish before the poller sees RUNNING must not be lost."""
+    # The wrapper writes RUNNING and FINISHED/FAILED itself, while xqute writes
+    # SUBMITTED after submit_job returns. If the late SUBMITTED write is not
+    # rejected as a downgrade, it overwrites the wrapper's FINISHED and
+    # run_until_complete() never returns.
     xqute = Xqute("local", forks=4, workdir=tmp_path)
     for _ in range(24):
         await xqute.feed(["true"])

@@ -238,247 +238,263 @@ def _parse_multipart(
     return meta, payload, payload_ct
 
 
-def _make_handler(store: _GCSStore) -> type[BaseHTTPRequestHandler]:
-    class _Handler(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.0"
+class _GCSRequestHandler(BaseHTTPRequestHandler):
+    """HTTP request handler implementing GCS JSON v1 routes for tests."""
 
-        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+    protocol_version = "HTTP/1.0"
+    store: _GCSStore
+
+    def log_message(self, *_: Any, **__: Any) -> None:
+        return
+
+    def _read_body(self) -> bytes:
+        length = int(self.headers.get("Content-Length") or 0)
+        return self.rfile.read(length) if length > 0 else b""
+
+    def _parse_request(self) -> tuple[list[str], dict[str, list[str]]]:
+        parsed = urlsplit(self.path)
+        parts = [p for p in parsed.path.split("/") if p]
+        query = parse_qs(parsed.query, keep_blank_values=True)
+        return parts, query
+
+    def _send_json(
+        self,
+        status: int,
+        payload: dict[str, Any],
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
+        raw = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        if extra_headers:
+            for key, val in extra_headers.items():
+                self.send_header(key, val)
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _send_bytes(self, status: int, data: bytes, content_type: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type or "application/octet-stream")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        if data:
+            self.wfile.write(data)
+
+    def _send_404(self, msg: str = "Not Found") -> None:
+        self._send_json(404, {"error": {"code": 404, "message": msg}})
+
+    def _handle_get_bucket(self, bucket: str) -> None:
+        if not self.store.has_bucket(bucket):
+            self._send_404(f"Bucket not found: {bucket}")
             return
+        self._send_json(200, {"kind": "storage#bucket", "id": bucket, "name": bucket})
 
-        def _read_body(self) -> bytes:
-            length = int(self.headers.get("Content-Length") or 0)
-            return self.rfile.read(length) if length > 0 else b""
+    def _handle_list_objects(
+        self, bucket: str, query: dict[str, list[str]]
+    ) -> None:
+        prefix = query.get("prefix", [""])[0]
+        delimiter = query.get("delimiter", [None])[0]
+        max_res_raw = query.get("maxResults", [None])[0]
+        max_res = int(max_res_raw) if max_res_raw is not None else None
+        listed = self.store.list_objects(
+            bucket, prefix=prefix, delimiter=delimiter, max_results=max_res
+        )
+        if listed is None:
+            self._send_404(f"Bucket not found: {bucket}")
+            return
+        items, prefixes = listed
+        resp: dict[str, Any] = {"kind": "storage#objects", "items": items}
+        if prefixes:
+            resp["prefixes"] = prefixes
+        self._send_json(200, resp)
 
-        def _send_json(
-            self,
-            status: int,
-            payload: dict[str, Any],
-            extra_headers: dict[str, str] | None = None,
-        ) -> None:
-            raw = json.dumps(payload).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(raw)))
-            if extra_headers:
-                for key, val in extra_headers.items():
-                    self.send_header(key, val)
+    def _handle_get_object(
+        self, bucket: str, obj: str, query: dict[str, list[str]]
+    ) -> None:
+        blob = self.store.get_object(bucket, obj)
+        if blob is None:
+            self._send_404(f"Object not found: {bucket}/{obj}")
+            return
+        alt = query.get("alt", ["json"])[0]
+        if alt == "media":
+            self._send_bytes(200, blob.data, blob.content_type)
+        else:
+            self._send_json(200, blob.to_resource(bucket, obj))
+
+    def _handle_upload_media(
+        self, bucket: str, query: dict[str, list[str]], body: bytes
+    ) -> None:
+        name = query.get("name", [""])[0]
+        if not name:
+            self._send_json(
+                400,
+                {"error": {"code": 400, "message": "Missing object name"}},
+            )
+            return
+        ct = self.headers.get("Content-Type") or "application/octet-stream"
+        res = self.store.put_object(bucket, name, body, ct)
+        self._send_json(200, res or {})
+
+    def _handle_upload_multipart(
+        self, bucket: str, query: dict[str, list[str]], body: bytes
+    ) -> None:
+        raw_ct = self.headers.get("Content-Type", "")
+        meta, data, payload_ct = _parse_multipart(raw_ct, body)
+        name = meta.get("name") or query.get("name", [""])[0]
+        ct = meta.get("contentType") or payload_ct
+        custom_meta = meta.get("metadata") or {}
+        res = self.store.put_object(bucket, name, data, ct, custom_meta)
+        self._send_json(200, res or {})
+
+    def _handle_upload_resumable(
+        self, bucket: str, query: dict[str, list[str]], body: bytes
+    ) -> None:
+        meta = json.loads(body.decode("utf-8")) if body else {}
+        name = meta.get("name") or query.get("name", [""])[0]
+        ct = (
+            meta.get("contentType")
+            or self.headers.get("X-Upload-Content-Type")
+            or "application/octet-stream"
+        )
+        upload_id = self.store.start_resumable(
+            bucket, name, ct, meta.get("metadata") or {}
+        )
+        host = self.headers.get("Host")
+        location = (
+            f"http://{host}/upload/storage/v1/b/{quote(bucket, safe='')}"
+            f"/o?uploadType=resumable&upload_id={upload_id}"
+        )
+        self._send_json(200, {}, extra_headers={"Location": location})
+
+    def _handle_upload(
+        self, bucket: str, query: dict[str, list[str]], body: bytes
+    ) -> None:
+        if not self.store.has_bucket(bucket):
+            self._send_404(f"Bucket not found: {bucket}")
+            return
+        upload_type = query.get("uploadType", ["media"])[0]
+        handlers = {
+            "media": self._handle_upload_media,
+            "multipart": self._handle_upload_multipart,
+            "resumable": self._handle_upload_resumable,
+        }
+        handler = handlers.get(upload_type)
+        if handler is None:
+            self._send_404()
+            return
+        handler(bucket, query, body)
+
+    def _handle_compose(self, bucket: str, obj: str, body: bytes) -> None:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+        sources = [src["name"] for src in payload.get("sourceObjects", [])]
+        dest_ct = (payload.get("destination") or {}).get("contentType")
+        res = self.store.compose_object(bucket, obj, sources, dest_ct)
+        if res is None:
+            self._send_404(
+                f"Missing bucket or source object in compose for {bucket}/{obj}"
+            )
+            return
+        self._send_json(200, res)
+
+    def do_GET(self) -> None:  # noqa: N802
+        parts, query = self._parse_request()
+        if len(parts) == 4 and parts[:3] == ["storage", "v1", "b"]:
+            self._handle_get_bucket(unquote(parts[3]))
+        elif (
+            len(parts) == 5
+            and parts[:3] == ["storage", "v1", "b"]
+            and parts[4] == "o"
+        ):
+            self._handle_list_objects(unquote(parts[3]), query)
+        elif (
+            len(parts) == 6
+            and parts[:3] == ["storage", "v1", "b"]
+            and parts[4] == "o"
+        ):
+            self._handle_get_object(unquote(parts[3]), unquote(parts[5]), query)
+        else:
+            self._send_404()
+
+    def do_POST(self) -> None:  # noqa: N802
+        parts, query = self._parse_request()
+        body = self._read_body()
+        if (
+            len(parts) == 6
+            and parts[:4] == ["upload", "storage", "v1", "b"]
+            and parts[5] == "o"
+        ):
+            self._handle_upload(unquote(parts[4]), query, body)
+        elif (
+            len(parts) == 7
+            and parts[:3] == ["storage", "v1", "b"]
+            and parts[4] == "o"
+            and parts[6] == "compose"
+        ):
+            self._handle_compose(unquote(parts[3]), unquote(parts[5]), body)
+        else:
+            self._send_404()
+
+    def do_PUT(self) -> None:  # noqa: N802
+        parts, query = self._parse_request()
+        body = self._read_body()
+        if (
+            len(parts) == 6
+            and parts[:4] == ["upload", "storage", "v1", "b"]
+            and parts[5] == "o"
+        ):
+            upload_id = query.get("upload_id", [""])[0]
+            res = self.store.finish_resumable(upload_id, body)
+            if res is None:
+                self._send_404("Upload session not found")
+                return
+            self._send_json(200, res)
+            return
+        self._send_404()
+
+    def do_PATCH(self) -> None:  # noqa: N802
+        parts, _ = self._parse_request()
+        body = self._read_body()
+        if len(parts) == 6 and parts[:3] == ["storage", "v1", "b"] and parts[4] == "o":
+            bucket = unquote(parts[3])
+            obj = unquote(parts[5])
+            patch = json.loads(body.decode("utf-8")) if body else {}
+            res = self.store.patch_object(bucket, obj, patch)
+            if res is None:
+                self._send_404(f"Object not found: {bucket}/{obj}")
+                return
+            self._send_json(200, res)
+            return
+        self._send_404()
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        parts, _ = self._parse_request()
+        if len(parts) == 6 and parts[:3] == ["storage", "v1", "b"] and parts[4] == "o":
+            bucket = unquote(parts[3])
+            obj = unquote(parts[5])
+            if not self.store.delete_object(bucket, obj):
+                self._send_404(f"Object not found: {bucket}/{obj}")
+                return
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
             self.end_headers()
-            self.wfile.write(raw)
+            return
+        self._send_404()
 
-        def _send_bytes(
-            self, status: int, data: bytes, content_type: str
-        ) -> None:
-            self.send_response(status)
-            self.send_header("Content-Type", content_type or "application/octet-stream")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            if data:
-                self.wfile.write(data)
 
-        def _send_404(self, msg: str = "Not Found") -> None:
-            self._send_json(404, {"error": {"code": 404, "message": msg}})
+def _make_handler(store: _GCSStore) -> type[BaseHTTPRequestHandler]:
+    class _BoundHandler(_GCSRequestHandler):
+        pass
 
-        def do_GET(self) -> None:  # noqa: N802
-            parsed = urlsplit(self.path)
-            parts = [p for p in parsed.path.split("/") if p]
-            query = parse_qs(parsed.query, keep_blank_values=True)
-
-            if len(parts) == 4 and parts[:3] == ["storage", "v1", "b"]:
-                bucket = unquote(parts[3])
-                if not store.has_bucket(bucket):
-                    self._send_404(f"Bucket not found: {bucket}")
-                    return
-                self._send_json(
-                    200, {"kind": "storage#bucket", "id": bucket, "name": bucket}
-                )
-                return
-
-            if (
-                len(parts) == 5
-                and parts[:3] == ["storage", "v1", "b"]
-                and parts[4] == "o"
-            ):
-                bucket = unquote(parts[3])
-                prefix = query.get("prefix", [""])[0]
-                delimiter = query.get("delimiter", [None])[0]
-                max_res_raw = query.get("maxResults", [None])[0]
-                max_res = int(max_res_raw) if max_res_raw is not None else None
-                listed = store.list_objects(
-                    bucket, prefix=prefix, delimiter=delimiter, max_results=max_res
-                )
-                if listed is None:
-                    self._send_404(f"Bucket not found: {bucket}")
-                    return
-                items, prefixes = listed
-                resp: dict[str, Any] = {"kind": "storage#objects", "items": items}
-                if prefixes:
-                    resp["prefixes"] = prefixes
-                self._send_json(200, resp)
-                return
-
-            if (
-                len(parts) == 6
-                and parts[:3] == ["storage", "v1", "b"]
-                and parts[4] == "o"
-            ):
-                bucket = unquote(parts[3])
-                obj = unquote(parts[5])
-                blob = store.get_object(bucket, obj)
-                if blob is None:
-                    self._send_404(f"Object not found: {bucket}/{obj}")
-                    return
-                alt = query.get("alt", ["json"])[0]
-                if alt == "media":
-                    self._send_bytes(200, blob.data, blob.content_type)
-                else:
-                    self._send_json(200, blob.to_resource(bucket, obj))
-                return
-
-            self._send_404()
-
-        def do_POST(self) -> None:  # noqa: N802
-            parsed = urlsplit(self.path)
-            parts = [p for p in parsed.path.split("/") if p]
-            query = parse_qs(parsed.query, keep_blank_values=True)
-            body = self._read_body()
-
-            if (
-                len(parts) == 6
-                and parts[:4] == ["upload", "storage", "v1", "b"]
-                and parts[5] == "o"
-            ):
-                bucket = unquote(parts[4])
-                if not store.has_bucket(bucket):
-                    self._send_404(f"Bucket not found: {bucket}")
-                    return
-                upload_type = query.get("uploadType", ["media"])[0]
-                if upload_type == "media":
-                    name = query.get("name", [""])[0]
-                    if not name:
-                        self._send_json(
-                            400,
-                            {"error": {"code": 400, "message": "Missing object name"}},
-                        )
-                        return
-                    ct = self.headers.get("Content-Type") or "application/octet-stream"
-                    res = store.put_object(bucket, name, body, ct)
-                    self._send_json(200, res or {})
-                    return
-                if upload_type == "multipart":
-                    raw_ct = self.headers.get("Content-Type", "")
-                    meta, data, payload_ct = _parse_multipart(raw_ct, body)
-                    name = meta.get("name") or query.get("name", [""])[0]
-                    ct = meta.get("contentType") or payload_ct
-                    custom_meta = meta.get("metadata") or {}
-                    res = store.put_object(bucket, name, data, ct, custom_meta)
-                    self._send_json(200, res or {})
-                    return
-                if upload_type == "resumable":
-                    meta = json.loads(body.decode("utf-8")) if body else {}
-                    name = meta.get("name") or query.get("name", [""])[0]
-                    ct = (
-                        meta.get("contentType")
-                        or self.headers.get("X-Upload-Content-Type")
-                        or "application/octet-stream"
-                    )
-                    upload_id = store.start_resumable(
-                        bucket, name, ct, meta.get("metadata") or {}
-                    )
-                    host = self.headers.get("Host")
-                    location = (
-                        f"http://{host}/upload/storage/v1/b/{quote(bucket, safe='')}"
-                        f"/o?uploadType=resumable&upload_id={upload_id}"
-                    )
-                    self._send_json(200, {}, extra_headers={"Location": location})
-                    return
-
-            if (
-                len(parts) == 7
-                and parts[:3] == ["storage", "v1", "b"]
-                and parts[4] == "o"
-                and parts[6] == "compose"
-            ):
-                bucket = unquote(parts[3])
-                obj = unquote(parts[5])
-                payload = json.loads(body.decode("utf-8")) if body else {}
-                sources = [src["name"] for src in payload.get("sourceObjects", [])]
-                dest_ct = (payload.get("destination") or {}).get("contentType")
-                res = store.compose_object(bucket, obj, sources, dest_ct)
-                if res is None:
-                    self._send_404(
-                        f"Missing bucket or source object in compose for {bucket}/{obj}"
-                    )
-                    return
-                self._send_json(200, res)
-                return
-
-            self._send_404()
-
-        def do_PUT(self) -> None:  # noqa: N802
-            parsed = urlsplit(self.path)
-            parts = [p for p in parsed.path.split("/") if p]
-            query = parse_qs(parsed.query, keep_blank_values=True)
-            body = self._read_body()
-            if (
-                len(parts) == 6
-                and parts[:4] == ["upload", "storage", "v1", "b"]
-                and parts[5] == "o"
-            ):
-                upload_id = query.get("upload_id", [""])[0]
-                res = store.finish_resumable(upload_id, body)
-                if res is None:
-                    self._send_404("Upload session not found")
-                    return
-                self._send_json(200, res)
-                return
-            self._send_404()
-
-        def do_PATCH(self) -> None:  # noqa: N802
-            parsed = urlsplit(self.path)
-            parts = [p for p in parsed.path.split("/") if p]
-            body = self._read_body()
-            if (
-                len(parts) == 6
-                and parts[:3] == ["storage", "v1", "b"]
-                and parts[4] == "o"
-            ):
-                bucket = unquote(parts[3])
-                obj = unquote(parts[5])
-                patch = json.loads(body.decode("utf-8")) if body else {}
-                res = store.patch_object(bucket, obj, patch)
-                if res is None:
-                    self._send_404(f"Object not found: {bucket}/{obj}")
-                    return
-                self._send_json(200, res)
-                return
-            self._send_404()
-
-        def do_DELETE(self) -> None:  # noqa: N802
-            parsed = urlsplit(self.path)
-            parts = [p for p in parsed.path.split("/") if p]
-            if (
-                len(parts) == 6
-                and parts[:3] == ["storage", "v1", "b"]
-                and parts[4] == "o"
-            ):
-                bucket = unquote(parts[3])
-                obj = unquote(parts[5])
-                if not store.delete_object(bucket, obj):
-                    self._send_404(f"Object not found: {bucket}/{obj}")
-                    return
-                self.send_response(204)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return
-            self._send_404()
-
-    return _Handler
+    _BoundHandler.store = store
+    return _BoundHandler
 
 
 class GCSEmulator:
     """Thread-backed HTTP emulator implementing GCS JSON v1 for tests."""
 
     def __init__(self) -> None:
+        """Initialize the GCS emulator store and HTTP server."""
         self.store = _GCSStore()
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(self.store))
         self._server.daemon_threads = True

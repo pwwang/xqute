@@ -171,11 +171,11 @@ async def test_named_volume_modes(temp_workdir, mock_bin_path, runtime, flag):
 
 @pytest.mark.parametrize(
     "kwargs",
-    [{}, {"volume_as_cwd": "/tmp"}],
+    [{}, {"volume_as_cwd": "/work"}],
     ids=["plain", "volume_as_cwd"],
 )
 async def test_post_init_is_idempotent(mock_bin_path, kwargs):
-    """A repeated post_init() must not duplicate mounts"""
+    """A repeated post_init() must not duplicate mounts."""
     scheduler = ContainerScheduler(
         image="ubuntu:20.04",
         volumes=["/data:/mnt/data:ro"],
