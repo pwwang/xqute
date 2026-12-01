@@ -48,7 +48,7 @@ Xqute uses a hook-based plugin system that allows you to:
 ### Basic Plugin Structure
 
 ```python
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 @pm.impl
 def on_init(scheduler):
@@ -67,7 +67,7 @@ Create a file `myplugin.py`:
 
 ```python
 """Custom plugin for Xqute"""
-from xqute import simplug as pm
+from xqute import plugin as pm
 from xqute.defaults import JobStatus
 import logging
 
@@ -172,7 +172,7 @@ xqute = Xqute(plugins=['-myplugin'])
 """Send email notifications for job completion"""
 import smtplib
 from email.mime.text import MIMEText
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 SMTP_SERVER = 'smtp.example.com'
 SMTP_PORT = 587
@@ -205,7 +205,7 @@ async def on_job_failed(scheduler, job):
 ```python
 """Log job information to database"""
 import sqlite3
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 DB_PATH = 'jobs.db'
 
@@ -253,7 +253,7 @@ async def on_job_succeeded(scheduler, job):
 ```python
 """Send Slack notifications"""
 import requests
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 SLACK_WEBHOOK = 'https://hooks.slack.com/services/YOUR/WEBHOOK/URL'
 
@@ -276,7 +276,7 @@ async def on_job_succeeded(scheduler, job):
 
 ```python
 """Wrap job commands with additional setup"""
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 @pm.impl
 def on_jobcmd_init(scheduler, job):
@@ -312,7 +312,7 @@ echo "Job {job.index} completed"
 """Monitor job resource usage"""
 import psutil
 import time
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 MONITOR_FILE = 'job_resources.txt'
 
@@ -337,7 +337,7 @@ async def on_job_polling(scheduler, job, counter):
 
 ```python
 """Conditionally submit jobs based on criteria"""
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 @pm.impl
 async def on_job_submitting(scheduler, job):
@@ -451,7 +451,7 @@ xqute-myplugin/
 
 ```python
 """Xqute plugin for custom functionality"""
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 @pm.impl
 def on_init(scheduler):

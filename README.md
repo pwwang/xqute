@@ -165,7 +165,7 @@ xqute = Xqute(
 14 lifecycle hooks via `simplug`. Example — send Slack notifications on failures:
 
 ```python
-from xqute import simplug as pm
+from xqute import plugin as pm
 
 @pm.impl
 async def on_job_failed(scheduler, job):
