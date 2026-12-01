@@ -16,7 +16,7 @@ xqute schedules, submits, monitors, and manages batch jobs across local, HPC, cl
 
 ## ✨ Features
 
-- **Blazingly fast** — built on `asyncio` with `uvloop`; thousands of jobs, minimal overhead
+- **Blazingly fast** — built on `asyncio`; thousands of jobs, minimal overhead
 - **Six scheduler backends** — local, SGE, Slurm, SSH, Google Cloud Batch, Docker/Podman/Apptainer
 - **Plugin system** — 15 lifecycle hooks let you add logging, notifications, or custom logic without touching core code
 - **Error strategies** — automatic retry with configurable limits, or halt-the-world on first failure
