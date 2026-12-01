@@ -44,6 +44,11 @@ class Job:
         "_error_retry",
         "_num_retries",
         "envs",
+        "_stdout_file",
+        "_stderr_file",
+        "_status_file",
+        "_rc_file",
+        "_jid_file",
     )
 
     def __init__(
@@ -75,6 +80,11 @@ class Job:
         self.envs["XQUTE_JOB_INDEX"] = str(self.index)
         self.envs["XQUTE_METADIR"] = str(workdir.mounted)
         self.metadir = workdir / str(self.index)  # type: ignore
+        self._stdout_file = self.metadir / "job.stdout"
+        self._stderr_file = self.metadir / "job.stderr"
+        self._status_file = self.metadir / "job.status"
+        self._rc_file = self.metadir / "job.rc"
+        self._jid_file = self.metadir / "job.jid"
         self.envs["XQUTE_JOB_METADIR"] = str(self.metadir.mounted)
         # For cloud paths, this requires cloud client
         # self.metadir.mkdir(exist_ok=True, parents=True)
@@ -98,27 +108,27 @@ class Job:
     @property
     def stdout_file(self) -> SpecPath:
         """The stdout file of the job"""
-        return self.metadir / "job.stdout"
+        return self._stdout_file
 
     @property
     def stderr_file(self) -> SpecPath:
         """The stderr file of the job"""
-        return self.metadir / "job.stderr"
+        return self._stderr_file
 
     @property
     def status_file(self) -> SpecPath:
         """The status file of the job"""
-        return self.metadir / "job.status"
+        return self._status_file
 
     @property
     def rc_file(self) -> SpecPath:
         """The rc file of the job"""
-        return self.metadir / "job.rc"
+        return self._rc_file
 
     @property
     def jid_file(self) -> SpecPath:
         """The jid file of the job"""
-        return self.metadir / "job.jid"
+        return self._jid_file
 
     @property
     def retry_dir(self) -> SpecPath:
