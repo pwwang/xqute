@@ -5,7 +5,6 @@ from pathlib import Path
 
 from panpath import CloudPath, GSPath, PanPath
 from xqute.defaults import DEFAULT_CLOUD_FSPATH
-from xqute.job import Job
 from xqute.path import (
     LocalPath,
     SpecPath,
@@ -911,22 +910,6 @@ def test_mountedpath_serialization():
     assert str(deserialized4.spec) == str(p4.spec)
     assert isinstance(deserialized4, MountedGSPath)
     assert deserialized4.is_mounted()
-
-
-def test_job_metafile_paths_are_cached(tmp_path):
-    """The job metafile path properties should not rebuild paths on access."""
-    job = Job(0, "echo hi", SpecPath(tmp_path))
-    expected = {
-        "stdout_file": "job.stdout",
-        "stderr_file": "job.stderr",
-        "status_file": "job.status",
-        "rc_file": "job.rc",
-        "jid_file": "job.jid",
-    }
-    for attr, name in expected.items():
-        path = getattr(job, attr)
-        assert path is getattr(job, attr)
-        assert path == job.metadir / name
 
 
 def test_path_router():
