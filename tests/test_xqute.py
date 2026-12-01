@@ -172,6 +172,25 @@ async def test_cancel_shutdown(tmp_path, caplog, capsys):
         assert caplog.text.count("Got signal 'SIGTERM'") == 1
 
 
+async def test_fast_jobs_all_finish(tmp_path):
+    """Jobs that finish before the poller sees RUNNING must not be lost.
+
+    The wrapper writes RUNNING and FINISHED/FAILED itself, while xqute writes
+    SUBMITTED after submit_job returns. If the late SUBMITTED write is not
+    rejected as a downgrade, it overwrites the wrapper's FINISHED and
+    run_until_complete() never returns.
+    """
+    xqute = Xqute("local", forks=4, workdir=tmp_path)
+    for _ in range(24):
+        await xqute.feed(["true"])
+
+    await asyncio.wait_for(xqute.run_until_complete(), timeout=60)
+
+    assert [job._status for job in xqute.jobs] == [JobStatus.FINISHED] * 24
+    for job in xqute.jobs:
+        assert int(await job.status_file.a_read_text()) == JobStatus.FINISHED
+
+
 async def test_job_failed_hook(tmp_path, caplog, capsys):
     with plugin.plugins_context([JobFailPlugin]):
         xqute = Xqute(
