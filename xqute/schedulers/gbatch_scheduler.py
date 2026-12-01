@@ -273,9 +273,6 @@ class GbatchScheduler(Scheduler):
             if not network_interface:
                 network_interface.append({})
             network_interface = network_interface[0]
-            network = network
-            subnetwork = subnetwork
-            no_external_ip_address = no_external_ip_address
             if network:
                 network_interface.setdefault("network", network)
             if subnetwork:
