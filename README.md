@@ -162,9 +162,10 @@ xqute = Xqute(
 )
 ```
 
-Container mounts accept `:ro` and `:rw` (the default). Cloud Batch rejects
-`:ro` because it cannot enforce read-only mounts; `:rw` and unqualified
-mounts remain read-write. Named mounts (`NAME=/path`) do not take a mode.
+Container mounts accept `:ro` and `:rw` (the default), including named
+mounts (`NAME:ro=/path` and `NAME:rw=/path`). Cloud Batch rejects `:ro` because
+it cannot enforce read-only mounts; `:rw` and unqualified mounts remain
+read-write.
 
 ## 🔌 Plugins
 

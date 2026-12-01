@@ -34,7 +34,7 @@ class ContainerScheduler(LocalScheduler):
         entrypoint: Entrypoint command for the container
         bin: Path to container runtime binary (e.g. /path/to/docker)
         volumes: host:container[:ro|:rw] volume mapping string or strings
-            or named volume mapping like `MOUNTED=/path/on/host`
+            or named volume mapping like `MOUNTED[:ro|:rw]=/path/on/host`
             then it will be mounted to `/mnt/disks/MOUNTED` in the container.
             You can use environment variable `MOUNTED` in your job scripts to
             refer to the mounted path.

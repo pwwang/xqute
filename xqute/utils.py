@@ -14,7 +14,7 @@ from rich.logging import RichHandler
 from .defaults import LOGGER_NAME, LOGGER_LEVEL
 
 CommandType = Union[str, Tuple[str], List[str]]
-NAMED_MOUNT_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*=.+$")
+NAMED_MOUNT_RE = re.compile(r"^([A-Za-z][A-Za-z0-9_]*)(?::([^=/\\]*))?=(.*)$")
 
 logger = logging.getLogger(LOGGER_NAME)
 logger.addHandler(RichHandler(show_path=False, omit_repeated_times=False))
@@ -50,9 +50,14 @@ async def sanitize_mounts(
     named_mounts_dict = {}
     for mount in mounts:
         mode = None
-        if NAMED_MOUNT_RE.match(mount):
-            name, host_path = mount.split("=", 1)
-            host_path = PanPath(host_path)
+        named_match = NAMED_MOUNT_RE.match(mount)
+        if named_match:
+            name, mode, host_path_str = named_match.groups()
+            if not host_path_str:
+                raise ValueError(f"Invalid mount format: {mount}")
+            if mode is not None and mode not in ("ro", "rw"):
+                raise ValueError(f"Invalid mount mode in {mount}: {mode}")
+            host_path = PanPath(host_path_str)
             # if check_host_existence and not await host_path.a_exists():
             #     raise FileNotFoundError(
             #         f"Host path does not exist for named mount '{name}': {host_path}"
@@ -73,7 +78,7 @@ async def sanitize_mounts(
                 )
             else:
                 sanitized_mounts.append(
-                    (PanPath(host_path), Path(mount_root) / named_mounts / name)
+                    (host_path, Path(mount_root) / named_mounts / name)
                 )
                 named_mounts_dict[name] = str(Path(mount_root) / named_mounts / name)
         else:

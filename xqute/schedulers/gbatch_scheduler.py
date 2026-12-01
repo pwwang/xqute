@@ -48,8 +48,8 @@ class GbatchScheduler(Scheduler):
         project: GCP project ID
         location: GCP location (e.g. us-central1)
         volumes: GCS path to mount (e.g. gs://my-bucket:/mnt/my-bucket)
-            You can pass a list of mounts. Read-only mode is not supported.
-            You can also use named mount like `NAME=gs://bucket/dir`
+            You can pass a list of mounts. Read-only mode (:ro) is not supported.
+            You can also use named mount like `NAME[:rw]=gs://bucket/dir`
             then it will be mounted to `/mnt/disks/NAME` in the container.
             You can use environment variable `NAME` in your job scripts to
             refer to the mounted path.

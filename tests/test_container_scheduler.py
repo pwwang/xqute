@@ -129,6 +129,37 @@ async def test_named_volume_handling(temp_workdir, mock_bin_path):
     assert f"export DIR={shlex.quote(scheduler._path_envs['DIR'])}" in init_cmd
     assert f"export FILE={shlex.quote(scheduler._path_envs['FILE'])}" in init_cmd
 
+
+@pytest.mark.parametrize("runtime, flag", [("docker", "-v"), ("apptainer", "--bind")])
+async def test_named_volume_modes(temp_workdir, mock_bin_path, runtime, flag):
+    """Named mounts accept :ro and :rw and pass them through to runtime bindings."""
+    host_dir = temp_workdir / "dir1"
+    await host_dir.a_mkdir(parents=True, exist_ok=True)
+    host_file = temp_workdir / "dir2" / "file.txt"
+    await host_file.parent.a_mkdir(parents=True, exist_ok=True)
+    await host_file.a_write_text("test content")
+    scheduler = ContainerScheduler(
+        image="ubuntu:20.04",
+        workdir=temp_workdir,
+        volumes=[f"DIR:rw={host_dir}", f"FILE:ro={host_file}"],
+        bin=f"{mock_bin_path}/{runtime}",
+    )
+    await scheduler.post_init()
+
+    root = ContainerScheduler.DEFAULT_MOUNTED_ROOT
+    assert f"{host_dir}:{root}/NAMED_MOUNTS/DIR:rw" in scheduler.volumes
+    assert f"{host_file.parent}:{root}/NAMED_MOUNTS/FILE/dir2:ro" in scheduler.volumes
+
+    job = await scheduler.create_job(0, ["echo", "Hello"])
+    command = shlex.split(scheduler.jobcmd_shebang(job))
+    bindings = [command[i + 1] for i, item in enumerate(command) if item == flag]
+    assert f"{host_dir}:{root}/NAMED_MOUNTS/DIR:rw" in bindings
+    assert f"{host_file.parent}:{root}/NAMED_MOUNTS/FILE/dir2:ro" in bindings
+
+    init_cmd = scheduler.jobcmd_init(job)
+    assert f"export DIR={root}/NAMED_MOUNTS/DIR" in init_cmd
+    assert f"export FILE={root}/NAMED_MOUNTS/FILE/dir2/file.txt" in init_cmd
+
     # sched = ContainerScheduler(
     #     image="ubuntu:20.04",
     #     workdir=temp_workdir,

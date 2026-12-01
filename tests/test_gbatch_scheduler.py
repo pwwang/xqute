@@ -520,15 +520,34 @@ async def test_gbatch_accepts_rw_modes_without_changing_mount_path(mode):
     }
 
 
-async def test_gbatch_rejects_read_only_mode():
+@pytest.mark.parametrize(
+    "mount",
+    ["gs://bucket/data:/mnt/data:ro", "DATA:ro=gs://bucket/data"],
+)
+async def test_gbatch_rejects_read_only_mode(mount):
     scheduler = GbatchScheduler(
         project="p",
         location="us-central1",
         workdir="gs://bucket/wd",
-        mount="gs://bucket/data:/mnt/data:ro",
+        mount=mount,
     )
     with pytest.raises(ValueError, match="(?i)(cloud batch|gbatch).*read.only"):
         await scheduler.post_init()
+
+
+async def test_gbatch_accepts_named_rw_mode():
+    scheduler = GbatchScheduler(
+        project="p",
+        location="us-central1",
+        workdir="gs://bucket/wd",
+        mount="DATA:rw=gs://bucket/data",
+    )
+    await scheduler.post_init()
+    assert scheduler.config["taskGroups"][0]["taskSpec"]["volumes"][-1] == {
+        "gcs": {"remotePath": "bucket/data"},
+        "mountPath": "/mnt/disks/NAMED_MOUNTS/DATA",
+    }
+    assert scheduler._path_envs == {"DATA": "/mnt/disks/NAMED_MOUNTS/DATA"}
 
 
 @pytest.mark.parametrize("parameter", ["volumes", "mount"])

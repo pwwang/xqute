@@ -553,20 +553,22 @@ xqute = Xqute(
 
 ### Volume Mounts
 
-Mount host directories into containers using `host:container[:mode]`:
+Mount host directories into containers using `host:container[:mode]` or named
+mounts `NAME[:mode]=host`:
 
 ```python
 'volumes': [
-    '/data:/data:ro',         # Read-only
-    '/scripts:/scripts:rw',   # Explicitly read-write
-    '/tmp:/tmp',              # Read-write by default
+    '/data:/data:ro',          # Read-only
+    '/scripts:/scripts:rw',    # Explicitly read-write
+    '/tmp:/tmp',               # Read-write by default
+    'REF:ro=/refs/hg38',       # Read-only named mount
+    'OUT:rw=/scratch/out',     # Read-write named mount
 ]
 ```
 
-Docker, Podman, and Apptainer support `:ro` and `:rw`. Cloud Batch cannot
-honor read-only mounts and raises `ValueError` for `:ro`; `:rw` and mounts
-without a mode remain read-write. Named mounts (`NAME=/host/path`) do not
-support a mode suffix; a colon is part of the host path.
+Docker, Podman, and Apptainer support `:ro` and `:rw` on both positional and
+named mounts. Cloud Batch cannot honor read-only mounts and raises `ValueError`
+for `:ro`; `:rw` and mounts without a mode remain read-write.
 
 ### Environment Variables
 
