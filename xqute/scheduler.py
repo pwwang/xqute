@@ -448,6 +448,7 @@ class Scheduler(ABC):
                         "Check your scheduler logs if necessary."
                     ),
                 )
+                status = job._status
                 # transition_job_status handles the HALT, but we still need to break
                 if self.error_strategy == JobErrorStrategy.HALT:
                     return "failed"
@@ -490,6 +491,7 @@ class Scheduler(ABC):
                         "It is likely that the resource is preempted."
                     ),
                 )
+                status = job._status
                 # transition_job_status handles the HALT, but we still need to break
                 if self.error_strategy == JobErrorStrategy.HALT:
                     return "failed"

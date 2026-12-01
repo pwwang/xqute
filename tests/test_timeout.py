@@ -5,11 +5,11 @@ from xqute import Xqute, JobStatus
 
 
 @pytest.mark.asyncio
-async def test_timeout_wrapper_script():
+async def test_timeout_wrapper_script(tmp_path):
     """Verify the wrapper script generation with timeout"""
     xqute = Xqute(
         scheduler="local",
-        workdir="./.xqute/timeout_test_wrapper",
+        workdir=tmp_path / "timeout_test_wrapper",
         forks=1,
         scheduler_opts={"timeout": 30},
     )
@@ -20,11 +20,11 @@ async def test_timeout_wrapper_script():
 
 
 @pytest.mark.asyncio
-async def test_timeout_disabled_wrapper_script():
+async def test_timeout_disabled_wrapper_script(tmp_path):
     """Verify no timeout command when timeout is 0"""
     xqute = Xqute(
         scheduler="local",
-        workdir="./.xqute/timeout_test_nowatcher",
+        workdir=tmp_path / "timeout_test_nowatcher",
         forks=1,
         scheduler_opts={"timeout": 0},
     )
@@ -35,11 +35,11 @@ async def test_timeout_disabled_wrapper_script():
 
 
 @pytest.mark.asyncio
-async def test_timeout_kills_long_running_job():
+async def test_timeout_kills_long_running_job(tmp_path):
     """A job that exceeds timeout should be killed and marked FAILED"""
     xqute = Xqute(
         scheduler="local",
-        workdir="./.xqute/timeout_test_kill",
+        workdir=tmp_path / "timeout_test_kill",
         forks=1,
         scheduler_opts={"timeout": 2},
     )
@@ -53,11 +53,11 @@ async def test_timeout_kills_long_running_job():
 
 
 @pytest.mark.asyncio
-async def test_timeout_does_not_kill_fast_job():
+async def test_timeout_does_not_kill_fast_job(tmp_path):
     """A job that finishes before timeout should succeed normally"""
     xqute = Xqute(
         scheduler="local",
-        workdir="./.xqute/timeout_test_fast",
+        workdir=tmp_path / "timeout_test_fast",
         forks=1,
         scheduler_opts={"timeout": 30},
     )
