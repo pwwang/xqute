@@ -13,13 +13,8 @@ Attributes:
 from __future__ import annotations
 
 import os
-import asyncio
 import textwrap
 from typing import Tuple
-
-import uvloop
-
-asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())
 
 
 class JobErrorStrategy:

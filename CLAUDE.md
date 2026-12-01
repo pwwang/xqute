@@ -61,6 +61,5 @@ Three options defined in `JobErrorStrategy`:
 ## Key constraints
 
 - Xqute must be initialized inside a running event loop (uses `asyncio.get_running_loop()`).
-- `uvloop` is set as the default event loop policy at import time ([xqute/defaults.py](xqute/defaults.py)).
 - SSH servers must share the same filesystem and use keyfile authentication.
 - Version is declared in [xqute/__init__.py](xqute/__init__.py) and read by hatchling via [pyproject.toml](pyproject.toml).

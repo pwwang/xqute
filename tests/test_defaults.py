@@ -20,21 +20,6 @@ def run_python(code: str, env: dict[str, str] | None = None) -> str:
     return result.stdout.strip()
 
 
-def test_import_with_uvloop_installs_its_policy():
-    output = run_python(
-        """
-import asyncio
-import xqute
-import uvloop
-
-policy = asyncio.get_event_loop_policy()
-assert isinstance(policy, uvloop.EventLoopPolicy)
-print(type(policy))
-"""
-    )
-    assert "uvloop" in output
-
-
 @pytest.mark.parametrize("user", [None, "", "example-user"])
 def test_cloud_cache_user_fallback_preserves_posix_behavior(user):
     env = os.environ.copy()

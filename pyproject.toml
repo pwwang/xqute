@@ -15,7 +15,6 @@ classifiers = [
 dependencies = [
     "simplug>=0.5",
     "rich>=14",
-    "uvloop>=0",
     "panpath>=0.4",
     "aiofiles>=23.0.0",
 ]

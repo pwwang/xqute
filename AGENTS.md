@@ -218,7 +218,6 @@ job.error_strategy = JobErrorStrategy.RETRY
 
 ## Performance Considerations
 
-- Use `uvloop` for better async performance
 - Implement job batching where appropriate
 - Use connection pooling for external services
 - Monitor memory usage for large job arrays

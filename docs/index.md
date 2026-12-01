@@ -70,14 +70,6 @@ Local, Slurm, SGE, SSH, Google Cloud Batch, Containers — **one API, swap the `
 
 </div>
 
-<div class="feature-card feature-sky" markdown>
-
-#### :material-lightning-bolt: Async + uvloop
-
-Built on `asyncio` with `uvloop`. **Thousands of concurrent jobs with minimal overhead.**
-
-</div>
-
 <div class="feature-card feature-rose" markdown>
 
 #### :material-cloud: Cloud Storage
