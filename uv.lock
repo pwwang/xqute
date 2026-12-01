@@ -4366,7 +4366,7 @@ dependencies = [
     { name = "panpath" },
     { name = "rich" },
     { name = "simplug" },
-    { name = "uvloop" },
+    { name = "uvloop", marker = "sys_platform != 'win32'" },
 ]
 
 [package.optional-dependencies]
@@ -4415,7 +4415,7 @@ requires-dist = [
     { name = "panpath", specifier = ">=0.4" },
     { name = "rich", specifier = ">=14" },
     { name = "simplug", specifier = ">=0.5" },
-    { name = "uvloop", specifier = ">=0" },
+    { name = "uvloop", marker = "sys_platform != 'win32'", specifier = ">=0" },
 ]
 provides-extras = ["cloudsh", "gcs", "gs"]
 

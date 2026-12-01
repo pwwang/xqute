@@ -16,9 +16,14 @@ import os
 import asyncio
 import textwrap
 from typing import Tuple
-import uvloop
 
-asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())
+try:
+    import uvloop
+except ModuleNotFoundError as exc:
+    if exc.name != "uvloop":
+        raise
+else:
+    asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())
 
 
 class JobErrorStrategy:
@@ -98,9 +103,9 @@ DEFAULT_WORKDIR_NAME = ".xqute"
 DEFAULT_ERROR_STRATEGY: str = JobErrorStrategy.IGNORE
 DEFAULT_NUM_RETRIES: int = 3
 DEFAULT_SUBMISSION_BATCH: int = 8
-DEFAULT_CLOUD_FSPATH: str = (
-    "/tmp/xqute_cloud_cache_"
-    f"{os.getenv('USER', 'u' + str(os.getuid()))}"
+DEFAULT_CLOUD_FSPATH: str = "/tmp/xqute_cloud_cache_" + os.environ.get(
+    "USER",
+    f"u{os.getuid()}" if hasattr(os, "getuid") else os.getenv("USERNAME", "unknown"),
 )
 DEFAULT_RECHECK_INTERVAL: int = 60
 # DEFAULT_SUBMISSION_BATCH: int = 8
