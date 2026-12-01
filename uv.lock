@@ -4363,8 +4363,6 @@ wheels = [
 name = "xqute"
 source = { editable = "." }
 dependencies = [
-    { name = "aiofiles" },
-    { name = "argx" },
     { name = "panpath" },
     { name = "rich" },
     { name = "simplug" },
@@ -4411,8 +4409,6 @@ docs = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aiofiles", specifier = ">=23.0.0" },
-    { name = "argx", specifier = ">=0.4" },
     { name = "cloudsh", marker = "extra == 'cloudsh'", specifier = ">=0.3" },
     { name = "gcloud-aio-storage", marker = "extra == 'gcs'", specifier = ">=8.0.0" },
     { name = "gcloud-aio-storage", marker = "extra == 'gs'", specifier = ">=8.0.0" },
