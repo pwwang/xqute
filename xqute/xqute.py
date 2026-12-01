@@ -34,9 +34,6 @@ class Xqute:
 
     Attributes:
         name: The name, used in logger
-        EMPTY_BUFFER_SLEEP_TIME: The time to sleep while waiting when
-            the buffer is empty to wait for the jobs to be pushed
-
         jobs: The jobs registry
         plugins: The plugins to be enabled or disabled
             to disable a plugin, using `-plugin_name`
@@ -71,7 +68,6 @@ class Xqute:
     """
 
     name: str = "Xqute"
-    EMPTY_BUFFER_SLEEP_TIME: float = 1
 
     def __init__(
         self,
@@ -164,8 +160,6 @@ class Xqute:
 
     async def _producer(self) -> None:
         """The producer"""
-        polling_counter = 0
-
         try:
             while True:
                 if not self.buffer_queue:
@@ -190,12 +184,10 @@ class Xqute:
                     self.buffer_queue.appendleft(job)
                     # Wait longer when hitting max forks to reduce polling overhead
                     await asyncio.sleep(SLEEP_INTERVAL_PRODUCER_MAX_FORKS)
-                    polling_counter += 1
                     continue
 
                 await job.set_status(JobStatus.QUEUED)
                 await self.queue.put(job)
-                polling_counter = 0  # Reset counter after successful queuing
 
             # Send sentinel values to stop consumers
             logger.debug("/Producer Finished, sending sentinels to consumers ...")

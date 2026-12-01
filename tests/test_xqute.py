@@ -11,9 +11,6 @@ from xqute.defaults import JobStatus
 from xqute.schedulers.local_scheduler import LocalScheduler
 from .conftest import BUCKET
 
-Xqute.EMPTY_BUFFER_SLEEP_TIME = 0.1
-
-
 class EchoPlugin:
     @plugin.impl
     def on_init(xqute):
