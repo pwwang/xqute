@@ -12,6 +12,7 @@ from panpath import LocalPath
 from ..defaults import JobStatus
 from ..job import Job
 from ..scheduler import Scheduler
+from ..utils import close_subprocess
 
 
 def _pid_exists(pid: int) -> bool:
@@ -31,7 +32,7 @@ class LocalScheduler(Scheduler):
         job_class: The job class
     """
 
-    __slots__ = ("_watchers",)
+    __slots__ = ("_watchers", "_processes")
 
     name = "local"
     SUBMIT_JOB_SLEEP = 0.1
@@ -39,16 +40,19 @@ class LocalScheduler(Scheduler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._watchers: set[asyncio.Task[Any]] = set()
+        self._processes: dict[int, asyncio.subprocess.Process] = {}
 
-    async def _watch_child(self, proc: asyncio.subprocess.Process) -> None:
+    async def _watch_child(self, job: Job, proc: asyncio.subprocess.Process) -> None:
         """Wait for a child process to exit and wake the scheduler loop."""
         try:
             await proc.wait()
         finally:
+            close_subprocess(proc)
+            self._processes.pop(job.index, None)
             self._notify()
 
-    def _start_watcher(self, proc: asyncio.subprocess.Process) -> None:
-        task = asyncio.create_task(self._watch_child(proc))
+    def _start_watcher(self, job: Job, proc: asyncio.subprocess.Process) -> None:
+        task = asyncio.create_task(self._watch_child(job, proc))
         self._watchers.add(task)
         task.add_done_callback(self._watchers.discard)
 
@@ -57,6 +61,10 @@ class LocalScheduler(Scheduler):
         watchers = list(self._watchers)
         for task in watchers:
             task.cancel()
+        for proc in self._processes.values():
+            close_subprocess(proc)
+        self._processes.clear()
+        self._watchers.clear()
         if watchers:
             try:
                 await asyncio.gather(*watchers, return_exceptions=True)
@@ -143,6 +151,7 @@ class LocalScheduler(Scheduler):
             # The cwd is changed in the wrapper script instead.
             # cwd=self.cwd
         )
+        self._processes[job.index] = proc
 
         # wait for a while to make sure the process is running
         # this is to avoid the real command is not run when proc is recycled too early
@@ -151,7 +160,7 @@ class LocalScheduler(Scheduler):
 
         if await job.stdout_file.a_exists():  # pragma: no cover
             # job submitted successfully and already started very soon
-            self._start_watcher(proc)
+            self._start_watcher(job, proc)
             return proc.pid
 
         if proc.returncode is not None and proc.returncode != 0:
@@ -167,7 +176,7 @@ class LocalScheduler(Scheduler):
             )
 
         # don't await for the results, as this will run the real command
-        self._start_watcher(proc)
+        self._start_watcher(job, proc)
         return proc.pid
 
     async def kill_job(self, job: Job):
