@@ -7,7 +7,7 @@ import shlex
 import shutil
 import getpass
 from pathlib import Path
-from typing import TYPE_CHECKING, Sequence
+from typing import Sequence
 from copy import deepcopy
 from hashlib import sha256
 from panpath import GSPath, PanPath, LocalPath
@@ -20,15 +20,13 @@ from ..defaults import (
     JobStatus,
     SLEEP_INTERVAL_GBATCH_STATUS_CHECK,
 )
-from ..utils import close_subprocess, logger, sanitize_mounts
+from ..utils import logger, sanitize_mounts
 from ..path import SpecPath
-
-if TYPE_CHECKING:
-    from .batch_api import BatchApiClient
+from .batch_cli import BatchCliClient
+from .batch_transport import BatchTransport, BatchTransportError
 
 JOBNAME_PREFIX_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9-]{0,47}$")
 _VALID_API_MODES = ("auto", "rest", "cli")
-_REST_LIST_FILTER = 'labels.xqute="true"'
 _TRANSPORT_PROBE_JOB_ID = "xqute-permission-probe"
 
 
@@ -191,7 +189,7 @@ class GbatchScheduler(Scheduler):
         self.location = location
         self._path_envs: dict[str, str] = {}
         self._transport: str | None = None
-        self._api_client: BatchApiClient | None = None
+        self._api_client: BatchTransport | None = None
 
         mount_as_cwd = mount_as_cwd or volume_as_cwd
         if mount_as_cwd and not mount_as_cwd.startswith("gs://"):
@@ -487,6 +485,9 @@ class GbatchScheduler(Scheduler):
 
         if self.api == "cli":
             self._transport = "cli"
+            self._api_client = BatchCliClient(
+                self.gcloud, self.project, self.location
+            )
             logger.info(
                 "/Sched-%s Resolved transport: %s (api='cli').",
                 self.name,
@@ -496,6 +497,9 @@ class GbatchScheduler(Scheduler):
 
         if self.api == "auto" and self._gcloud_explicit:
             self._transport = "cli"
+            self._api_client = BatchCliClient(
+                self.gcloud, self.project, self.location
+            )
             logger.info(
                 "/Sched-%s Resolved transport: %s (explicit gcloud=%r).",
                 self.name,
@@ -504,7 +508,9 @@ class GbatchScheduler(Scheduler):
             )
             return
 
-        if self._api_client is None:
+        rest = self._api_client
+        self._api_client = None
+        if rest is None:
             try:
                 client_cls, _ = _import_batch_api()
             except ImportError as exc:
@@ -514,6 +520,9 @@ class GbatchScheduler(Scheduler):
                         "(install with `pip install 'xqute[gcs]'`)."
                     ) from exc
                 self._transport = "cli"
+                self._api_client = BatchCliClient(
+                    self.gcloud, self.project, self.location
+                )
                 logger.info(
                     "/Sched-%s Resolved transport: %s "
                     "(gcs extra unavailable: %s).",
@@ -522,17 +531,20 @@ class GbatchScheduler(Scheduler):
                     exc,
                 )
                 return
-            self._api_client = client_cls(self.project, self.location)
+            rest = client_cls(self.project, self.location)
 
         from .batch_api import BatchApiError
 
         try:
-            await self._api_client.get_job(_TRANSPORT_PROBE_JOB_ID)
+            await rest.get_job(_TRANSPORT_PROBE_JOB_ID)  # type: ignore[attr-defined]
         except BatchApiError as exc:
-            await self.cleanup()
+            await rest.close()
             if self.api == "auto" and exc.status in (401, 403):
                 if shutil.which(self.gcloud) is not None:
                     self._transport = "cli"
+                    self._api_client = BatchCliClient(
+                        self.gcloud, self.project, self.location
+                    )
                     logger.info(
                         "/Sched-%s Resolved transport: %s "
                         "(REST probe returned HTTP %s: %s).",
@@ -548,9 +560,10 @@ class GbatchScheduler(Scheduler):
                 ) from exc
             raise
         except Exception:
-            await self.cleanup()
+            await rest.close()
             raise
 
+        self._api_client = rest
         self._transport = "rest"
         logger.info(
             "/Sched-%s Resolved transport: %s (REST probe succeeded; api=%r).",
@@ -626,12 +639,8 @@ class GbatchScheduler(Scheduler):
 
         return SpecPath(conf_file, mounted=await conf_file.get_fspath())
 
-    def _use_rest(self) -> bool:
-        """Return True when the active transport is the direct REST client."""
-        return self._transport == "rest"
-
     async def cleanup(self) -> None:
-        """Close the pooled REST client session when the run ends."""
+        """Close the active Batch transport when the run ends."""
         if self._api_client is not None:
             await self._api_client.close()
             self._api_client = None
@@ -656,31 +665,9 @@ class GbatchScheduler(Scheduler):
 
         jid = await job.get_jid()
         if jid:
-            if self._use_rest():
-                await self._api_client.delete_job(  # type: ignore[union-attr]
-                    str(jid)
-                )
-            else:
-                command = [
-                    self.gcloud,
-                    "batch",
-                    "jobs",
-                    "delete",
-                    str(jid),
-                    "--project",
-                    self.project,
-                    "--location",
-                    self.location,
-                ]
-                proc = await asyncio.create_subprocess_exec(
-                    *command,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                )
-                try:
-                    await proc.wait()
-                finally:
-                    close_subprocess(proc)
+            await self._api_client.delete_job(  # type: ignore[union-attr]
+                str(jid)
+            )
 
         status = await self._get_job_status(job)
         while status == "DELETION_IN_PROGRESS":  # pragma: no cover
@@ -701,74 +688,18 @@ class GbatchScheduler(Scheduler):
         await self._delete_job(job)
 
         conf_file = await self.job_config_file(job)
-        if self._use_rest():
-            job_dict = json.loads(await conf_file.mounted.a_read_text())
-            return await self._api_client.submit_job(  # type: ignore[union-attr]
-                jid, job_dict
-            )
-
-        proc = await asyncio.create_subprocess_exec(
-            self.gcloud,
-            "batch",
-            "jobs",
-            "submit",
-            jid,
-            "--config",
-            conf_file.mounted,
-            "--project",
-            self.project,
-            "--location",
-            self.location,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
+        job_dict = json.loads(await conf_file.mounted.a_read_text())
+        return await self._api_client.submit_job(  # type: ignore[union-attr]
+            jid, job_dict
         )
-
-        try:
-            stdout, _ = await proc.communicate()
-            if proc.returncode != 0:  # pragma: no cover
-                raise RuntimeError(
-                    "Can't submit job to Google Cloud Batch: \n"
-                    f"{stdout.decode()}\n"
-                    "Check the configuration file:\n"
-                    f"{conf_file}"
-                )
-        finally:
-            close_subprocess(proc)
-
-        return jid
 
     async def kill_job(self, job: Job):
         jid = await job.get_jid()
         if not jid:
             return
-        if self._use_rest():
-            await self._api_client.cancel_job(  # type: ignore[union-attr]
-                str(jid)
-            )
-            return
-
-        command = [
-            self.gcloud,
-            "alpha",
-            "batch",
-            "jobs",
-            "cancel",
-            str(jid),
-            "--project",
-            self.project,
-            "--location",
-            self.location,
-            "--quiet",
-        ]
-        proc = await asyncio.create_subprocess_exec(
-            *command,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+        await self._api_client.cancel_job(  # type: ignore[union-attr]
+            str(jid)
         )
-        try:
-            await proc.wait()
-        finally:
-            close_subprocess(proc)
 
     async def _get_job_status(self, job: Job) -> str:
         if not await job.jid_file.a_is_file():
@@ -776,50 +707,9 @@ class GbatchScheduler(Scheduler):
 
         # Do not rely on _jid, as it can be a obolete job.
         jid = (await job.jid_file.a_read_text()).strip()
-
-        if self._use_rest():
-            data = await self._api_client.get_job(  # type: ignore[union-attr]
-                jid
-            )
-            if not isinstance(data, dict):
-                return "UNKNOWN"
-            status = data.get("status")
-            state = status.get("state") if isinstance(status, dict) else None
-            return state if isinstance(state, str) and state else "UNKNOWN"
-
-        command = [
-            self.gcloud,
-            "batch",
-            "jobs",
-            "describe",
-            jid,
-            "--project",
-            self.project,
-            "--location",
-            self.location,
-        ]
-
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *command,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-        except Exception as exc:
-            raise RuntimeError(
-                f"Failed to run gcloud describe for job {jid!r}: {exc}"
-            ) from exc
-
-        try:
-            stdout_bytes, _ = await proc.communicate()
-            if proc.returncode != 0:
-                return "UNKNOWN"
-
-            stdout = stdout_bytes.decode()
-            match = re.search(r"state: (.+)", stdout)
-            return match.group(1) if match else "UNKNOWN"
-        finally:
-            close_subprocess(proc)
+        return await self._api_client.get_job_state(  # type: ignore[union-attr]
+            jid
+        )
 
     async def prefetch_statuses(
         self,
@@ -866,91 +756,19 @@ class GbatchScheduler(Scheduler):
         ):
             return {}
 
-        if self._use_rest():
-            try:
-                by_jid = await self._api_client.list_jobs(  # type: ignore[union-attr]
-                    filter=_REST_LIST_FILTER
-                )
-            except Exception as exc:
-                logger.warning(
-                    "/Sched-%s Failed to list jobs via REST (%s); "
-                    "falling back to per-job REST status checks.",
-                    self.name,
-                    exc,
-                )
-                return None
-        else:
-            command = [
-                self.gcloud,
-                "batch",
-                "jobs",
-                "list",
-                "--project",
-                self.project,
-                "--location",
-                self.location,
-                "--filter",
-                "labels.xqute=true",
-                "--format=json",
-            ]
-
-            try:
-                proc = await asyncio.create_subprocess_exec(
-                    *command,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                )
-            except Exception as exc:
-                logger.warning(
-                    "/Sched-%s Failed to list jobs via gcloud CLI (%s); "
-                    "falling back to per-job CLI status checks.",
-                    self.name,
-                    exc,
-                )
-                return None
-
-            try:
-                stdout, _ = await proc.communicate()
-                if proc.returncode != 0:
-                    logger.warning(
-                        "/Sched-%s gcloud batch jobs list exited with %s; "
-                        "falling back to per-job CLI status checks.",
-                        self.name,
-                        proc.returncode,
-                    )
-                    return None
-
-                try:
-                    items = json.loads(stdout.decode())
-                except Exception as exc:
-                    logger.warning(
-                        "/Sched-%s Failed to parse gcloud list output (%s); "
-                        "falling back to per-job CLI status checks.",
-                        self.name,
-                        exc,
-                    )
-                    return None
-
-                if not isinstance(items, list):
-                    return None
-
-                by_jid = {}
-                for item in items:
-                    if not isinstance(item, dict):
-                        continue
-                    name = item.get("name")
-                    status = item.get("status")
-                    state = status.get("state") if isinstance(status, dict) else None
-                    if (
-                        isinstance(name, str)
-                        and "/jobs/" in name
-                        and isinstance(state, str)
-                    ):
-                        jid = name.rsplit("/jobs/", 1)[-1]
-                        if jid:
-                            by_jid[jid] = state
-            finally:
-                close_subprocess(proc)
+        try:
+            by_jid = (
+                await self._api_client.list_job_states()  # type: ignore[union-attr]
+            )
+        except BatchTransportError as exc:
+            logger.warning(
+                "/Sched-%s Failed to list jobs via %s (%s); "
+                "falling back to per-job status checks.",
+                self.name,
+                self._transport or "batch",
+                exc,
+            )
+            return None
 
         result: dict[int, str] = {}
         for job in active:

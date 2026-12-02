@@ -21,6 +21,7 @@ from panpath import PanPath
 from xqute.defaults import JobStatus
 from xqute.schedulers import gbatch_scheduler as gbatch_mod
 from xqute.schedulers.batch_api import BatchApiClient, BatchApiError
+from xqute.schedulers.batch_cli import BatchCliClient
 from xqute.schedulers.gbatch_scheduler import GbatchScheduler
 from xqute.utils import logger as xqute_logger
 
@@ -379,7 +380,7 @@ async def test_api_cli_uses_mock_gcloud_and_never_builds_rest_client(
 
     job = await scheduler.create_job(0, ["echo", "1"])
     assert scheduler._transport == "cli"
-    assert scheduler._api_client is None
+    assert isinstance(scheduler._api_client, BatchCliClient)
     jid = await scheduler.submit_job(job)
     assert jid.startswith("gbatch-")
 
@@ -417,7 +418,7 @@ async def test_api_auto_with_gcloud_selects_cli(
 
     job = await scheduler.create_job(0, ["echo", "1"])
     assert scheduler._transport == "cli"
-    assert scheduler._api_client is None
+    assert isinstance(scheduler._api_client, BatchCliClient)
     jid = await scheduler.submit_job(job)
     assert jid.startswith("gbatch-")
     calls = log_file.read_text(encoding="utf-8").splitlines()
@@ -576,7 +577,7 @@ async def test_api_auto_falls_back_to_cli_on_initial_401(
         try:
             job = await scheduler.create_job(0, ["echo", "1"])
             assert scheduler._transport == "cli"
-            assert scheduler._api_client is None
+            assert isinstance(scheduler._api_client, BatchCliClient)
             assert http_calls == ["xqute-permission-probe"]
 
             await job.set_jid("gbatch-abc-0")
@@ -613,7 +614,7 @@ async def test_missing_extra_and_invalid_api_mode(workdir, monkeypatch):
     )
     await auto_sched.post_init()
     assert auto_sched._transport == "cli"
-    assert auto_sched._api_client is None
+    assert isinstance(auto_sched._api_client, BatchCliClient)
 
     with pytest.raises(ValueError, match="Invalid 'api' option"):
         GbatchScheduler(
@@ -751,7 +752,7 @@ async def test_api_auto_falls_back_to_cli_on_initial_403(
         try:
             job = await scheduler.create_job(0, ["echo", "1"])
             assert scheduler._transport == "cli"
-            assert scheduler._api_client is None
+            assert isinstance(scheduler._api_client, BatchCliClient)
             assert http_calls == ["xqute-permission-probe"]
 
             await job.set_jid("gbatch-abc-0")
@@ -964,7 +965,7 @@ async def test_api_auto_probe_403_resolves_to_cli_with_no_further_http(
             job = await scheduler.create_job(0, ["echo", "0"])
             assert scheduler._transport == "cli"
             assert scheduler.api == "auto"
-            assert scheduler._api_client is None
+            assert isinstance(scheduler._api_client, BatchCliClient)
             assert http_calls == [("GET", f"{BASE_PATH}/xqute-permission-probe")]
 
             await job.set_jid("gbatch-probe403-0")
@@ -1047,7 +1048,7 @@ async def test_api_cli_builds_no_rest_client_and_zero_http_across_sweep(
 
     job = await scheduler.create_job(0, ["echo", "0"])
     assert scheduler._transport == "cli"
-    assert scheduler._api_client is None
+    assert isinstance(scheduler._api_client, BatchCliClient)
 
     await job.set_jid("gbatch-cli-sweep-0")
     await job.set_status(JobStatus.SUBMITTED)

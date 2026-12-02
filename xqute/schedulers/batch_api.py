@@ -7,6 +7,8 @@ import json
 from typing import Any
 from urllib.parse import quote
 
+from .batch_transport import BatchTransportError
+
 try:
     import aiohttp
     from gcloud.aio.auth import Token
@@ -24,7 +26,7 @@ LIST_FIELDS = "jobs(name,status/state),nextPageToken"
 DEFAULT_LIST_FILTER = 'labels.xqute="true"'
 
 
-class BatchApiError(Exception):
+class BatchApiError(BatchTransportError):
     """Error returned by the Google Cloud Batch REST API.
 
     Args:
@@ -217,6 +219,22 @@ class BatchApiClient:
         params = {"fields": fields} if fields else None
         return await self._request("GET", url, params=params, allow_404=True)
 
+    async def get_job_state(self, jid: str) -> str:
+        """Fetch a job and return its Cloud Batch state, or ``"UNKNOWN"``.
+
+        Args:
+            jid: Job ID.
+
+        Returns:
+            Cloud Batch state string, or ``"UNKNOWN"`` when absent or malformed.
+        """
+        data = await self.get_job(jid)
+        if not isinstance(data, dict):
+            return "UNKNOWN"
+        status = data.get("status")
+        state = status.get("state") if isinstance(status, dict) else None
+        return state if isinstance(state, str) and state else "UNKNOWN"
+
     async def list_jobs(
         self,
         filter: str | None = None,
@@ -276,6 +294,14 @@ class BatchApiClient:
             page_token = next_token
 
         return result
+
+    async def list_job_states(self) -> dict[str, str]:
+        """List xqute-managed jobs and return a ``{jid: state}`` map.
+
+        Returns:
+            Mapping from job ID to Cloud Batch state string.
+        """
+        return await self.list_jobs(filter=DEFAULT_LIST_FILTER)
 
     async def cancel_job(self, jid: str) -> dict[str, Any]:
         """Cancel a running or queued job.
