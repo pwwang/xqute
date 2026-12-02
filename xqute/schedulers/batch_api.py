@@ -7,8 +7,15 @@ import json
 from typing import Any
 from urllib.parse import quote
 
-import aiohttp
-from gcloud.aio.auth import Token
+try:
+    import aiohttp
+    from gcloud.aio.auth import Token
+
+    HAS_DEPS = True
+except ImportError:  # pragma: no cover - exercised with a blocked-import test
+    aiohttp = None  # type: ignore[assignment]
+    Token = None  # type: ignore[assignment]
+    HAS_DEPS = False
 
 CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 DEFAULT_ENDPOINT = "https://batch.googleapis.com"
@@ -90,6 +97,11 @@ class BatchApiClient:
         session: aiohttp.ClientSession | None = None,
         token: Any | None = None,
     ) -> None:
+        if not HAS_DEPS:
+            raise ImportError(
+                "BatchApiClient requires the 'gcs' extra "
+                "(install with `pip install 'xqute[gcs]'`)."
+            )
         self.project = project
         self.location = location
         self.endpoint = endpoint.rstrip("/")

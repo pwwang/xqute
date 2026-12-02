@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import builtins
+import importlib
 import json
 import os
 import stat
@@ -585,6 +587,38 @@ def test_missing_extra_and_invalid_api_mode(workdir, monkeypatch):
             workdir=workdir,
             api="bogus",
         )
+
+
+def test_batch_api_importable_without_gcs_extra(monkeypatch):
+    """The module imports without optional deps and reports why it is unusable."""
+    import xqute.schedulers.batch_api as batch_api_mod
+
+    blocked = ("aiohttp", "gcloud.aio.auth")
+    real_import = builtins.__import__
+
+    def block_optional_deps(name, *args, **kwargs):
+        if name in blocked:
+            raise ImportError(f"blocked {name}")
+        return real_import(name, *args, **kwargs)
+
+    missing = object()
+    saved = {name: sys.modules.get(name, missing) for name in blocked}
+    try:
+        with monkeypatch.context() as patched:
+            patched.setattr(builtins, "__import__", block_optional_deps)
+            importlib.invalidate_caches()
+            module = importlib.reload(batch_api_mod)
+            assert module.HAS_DEPS is False
+            with pytest.raises(ImportError, match="gcs"):
+                module.BatchApiClient("project", "location")
+    finally:
+        for name, value in saved.items():
+            if value is missing:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = value
+    importlib.invalidate_caches()
+    assert importlib.reload(batch_api_mod).HAS_DEPS is True
 
 
 async def test_api_auto_403_on_list_keeps_rest_when_get_succeeds(workdir):
