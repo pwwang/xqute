@@ -36,6 +36,7 @@ class LocalScheduler(Scheduler):
 
     name = "local"
     SUBMIT_JOB_SLEEP = 0.1
+    KILL_REAP_TIMEOUT = 5.0
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -92,6 +93,18 @@ class LocalScheduler(Scheduler):
 
     async def kill_running_jobs(self, jobs: List[Job]):
         await super().kill_running_jobs(jobs)
+        for index, proc in list(self._processes.items()):
+            if proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+                try:
+                    await asyncio.wait_for(proc.wait(), self.KILL_REAP_TIMEOUT)
+                except (asyncio.TimeoutError, ProcessLookupError):
+                    pass
+            close_subprocess(proc)
+            self._processes.pop(index, None)
         await self.cleanup()
 
     async def transition_job_status(

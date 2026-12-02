@@ -37,6 +37,53 @@ async def test_cleanup_does_not_kill_running_job(tmp_path):
                 pass
 
 
+async def test_cancel_reaps_and_closes_killed_children(tmp_path, monkeypatch):
+    processes = []
+    create_subprocess_exec = asyncio.create_subprocess_exec
+
+    async def capture_process(*args, **kwargs):
+        proc = await create_subprocess_exec(*args, **kwargs)
+        processes.append(proc)
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", capture_process)
+    xqute = Xqute("local", forks=4, workdir=tmp_path)
+    await xqute.run_until_complete(keep_feeding=True)
+    await xqute.feed(["sleep", "5"])
+    await xqute.feed(["sleep", "5"])
+    while not all(job._status >= JobStatus.SUBMITTED for job in xqute.jobs):
+        await asyncio.sleep(0.01)
+
+    # Hold the next two jobs in the submission sleep so the cancel arrives
+    # while they are still SUBMITTING, which base kill_running_jobs skips.
+    monkeypatch.setattr(LocalScheduler, "SUBMIT_JOB_SLEEP", 1.0)
+    await xqute.feed(["sleep", "5"])
+    await xqute.feed(["sleep", "5"])
+    while len(xqute.scheduler._processes) < 4:
+        await asyncio.sleep(0.01)
+    pids = [proc.pid for proc in processes]
+
+    try:
+        xqute.cancel(signal.SIGTERM)
+        await xqute.stop_feeding()
+
+        assert len(processes) == 4
+        assert xqute.scheduler._processes == {}
+        assert all(proc._transport.is_closing() for proc in processes)
+        for pid in pids:
+            for _ in range(50):
+                if not _pid_exists(pid):
+                    break
+                await asyncio.sleep(0.01)
+            assert not _pid_exists(pid)
+    finally:
+        for pid in pids:
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
 async def test_local_process_transports_are_closed(tmp_path, monkeypatch):
     processes = []
     create_subprocess_exec = asyncio.create_subprocess_exec
