@@ -49,7 +49,23 @@ async def test_cancel_reaps_and_closes_killed_children(tmp_path, monkeypatch):
     monkeypatch.setattr(asyncio, "create_subprocess_exec", capture_process)
     xqute = Xqute("local", forks=4, workdir=tmp_path)
     await xqute.run_until_complete(keep_feeding=True)
-    await xqute.feed(["sleep", "5"])
+
+    async def wait_for_pid_file(name):
+        for _ in range(500):
+            try:
+                return int((tmp_path / name).read_text().strip())
+            except (FileNotFoundError, ValueError):
+                await asyncio.sleep(0.01)
+        raise AssertionError(f"{name} was not written")
+
+    await xqute.feed(
+        [
+            "sh",
+            "-c",
+            f"sleep 30 >/dev/null 2>&1 & "
+            f"echo \\$! > {tmp_path / 'running_grandchild.pid'}; wait",
+        ]
+    )
     await xqute.feed(["sleep", "5"])
     while not all(job._status >= JobStatus.SUBMITTED for job in xqute.jobs):
         await asyncio.sleep(0.01)
@@ -58,14 +74,24 @@ async def test_cancel_reaps_and_closes_killed_children(tmp_path, monkeypatch):
     # while they are still SUBMITTING, which base kill_running_jobs skips.
     monkeypatch.setattr(LocalScheduler, "SUBMIT_JOB_SLEEP", 1.0)
     await xqute.feed(["sleep", "5"])
-    await xqute.feed(["sleep", "5"])
+    await xqute.feed(
+        [
+            "sh",
+            "-c",
+            f"sleep 30 >/dev/null 2>&1 & "
+            f"echo \\$! > {tmp_path / 'submitting_grandchild.pid'}; wait",
+        ]
+    )
     while len(xqute.scheduler._processes) < 4:
         await asyncio.sleep(0.01)
     pids = [proc.pid for proc in processes]
+    # Both wrappers are session leaders; their group ids equal their pids.
+    running_grandchild = await wait_for_pid_file("running_grandchild.pid")
+    submitting_grandchild = await wait_for_pid_file("submitting_grandchild.pid")
 
     try:
         xqute.cancel(signal.SIGTERM)
-        await xqute.stop_feeding()
+        await asyncio.wait_for(xqute.stop_feeding(), timeout=15)
 
         assert len(processes) == 4
         assert xqute.scheduler._processes == {}
@@ -76,10 +102,16 @@ async def test_cancel_reaps_and_closes_killed_children(tmp_path, monkeypatch):
                     break
                 await asyncio.sleep(0.01)
             assert not _pid_exists(pid)
+        for pid in (running_grandchild, submitting_grandchild):
+            for _ in range(100):
+                if not _pid_exists(pid):
+                    break
+                await asyncio.sleep(0.01)
+            assert not _pid_exists(pid)
     finally:
-        for pid in pids:
+        for pid in [*pids, running_grandchild, submitting_grandchild]:
             try:
-                os.killpg(pid, signal.SIGKILL)
+                os.kill(pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
 

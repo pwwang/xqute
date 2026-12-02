@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import shlex
+import signal
 from typing import Any, List
 
 from panpath import LocalPath
@@ -95,10 +96,16 @@ class LocalScheduler(Scheduler):
         await super().kill_running_jobs(jobs)
         for index, proc in list(self._processes.items()):
             if proc.returncode is None:
+                # proc is the wrapper and the session leader, so its pid is
+                # also the process group id. Kill the group so the real
+                # command (a child of the wrapper) is not left orphaned.
                 try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
                 try:
                     await asyncio.wait_for(proc.wait(), self.KILL_REAP_TIMEOUT)
                 except (asyncio.TimeoutError, ProcessLookupError):
