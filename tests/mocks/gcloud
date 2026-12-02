@@ -12,12 +12,25 @@ def log_invocation():
             fh.write(" ".join(sys.argv[1:]) + "\n")
 
 
+def maybe_fail(action):
+    failed = {
+        part.strip()
+        for part in os.environ.get("MOCK_GCLOUD_FAIL", "").split(",")
+        if part.strip()
+    }
+    if action in failed:
+        print(f"mock gcloud {action} failed", file=sys.stderr)
+        sys.exit(2)
+
+
 def submit_job():
+    maybe_fail("submit")
     print("Job jobprefix.1-7a1654ca-211c-40e8-b0fb-8a00 was successfully submitted.")
     sys.exit(0)
 
 
 def describe_job(jid):
+    maybe_fail("describe")
     if jid.count("-") < 2:
         print("Job not found")
         sys.exit(1)
@@ -26,12 +39,20 @@ def describe_job(jid):
     sys.exit(0)
 
 
+def cancel_job():
+    maybe_fail("cancel")
+    print("CANCELLING JOB")
+    sys.exit(0)
+
+
 def delete_job():
+    maybe_fail("delete")
     print("DELETING JOB")
     sys.exit(0)
 
 
 def list_jobs():
+    maybe_fail("list")
     raw = os.environ.get("MOCK_GCLOUD_JOBS", "")
     jobs_map = json.loads(raw) if raw else {}
     items = [
@@ -47,17 +68,18 @@ def list_jobs():
 
 if __name__ == "__main__":
     log_invocation()
-    command = sys.argv[1]
-    if command == "batch":
-        subcommand = sys.argv[2]
-        if subcommand == "jobs":
-            action = sys.argv[3]
-            if action == "submit":
-                submit_job()
-            elif action == "describe":
-                describe_job(sys.argv[4])
-            elif action == "delete":
-                delete_job()
-            elif action == "list":
-                list_jobs()
+    args = sys.argv[1:]
+    if args[:3] == ["alpha", "batch", "jobs"] and len(args) >= 4:
+        if args[3] == "cancel":
+            cancel_job()
+    elif args[:2] == ["batch", "jobs"] and len(args) >= 3:
+        action = args[2]
+        if action == "submit":
+            submit_job()
+        elif action == "describe":
+            describe_job(args[3])
+        elif action == "delete":
+            delete_job()
+        elif action == "list":
+            list_jobs()
     sys.exit(1)

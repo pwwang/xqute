@@ -93,7 +93,7 @@ class BatchCliClient(BatchTransport):
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 json.dump(job_dict, fh, indent=2)
-            returncode, stdout, stderr = await self._run(
+            await self._run(
                 [
                     "batch",
                     "jobs",
@@ -106,15 +106,8 @@ class BatchCliClient(BatchTransport):
                     "--location",
                     self.location,
                 ],
-                check=False,
+                check=True,
             )
-            if returncode != 0:  # pragma: no cover
-                output = stderr if stderr.strip() else stdout
-                raise RuntimeError(
-                    "Can't submit job to Google Cloud Batch: \n"
-                    f"{output}\n"
-                    f"Job ID: {jid}"
-                )
         finally:
             try:
                 os.unlink(tmp_path)
@@ -206,8 +199,6 @@ class BatchCliClient(BatchTransport):
         Args:
             jid: Job ID.
         """
-        # Exit code is intentionally ignored here to preserve existing behaviour;
-        # the next commit starts checking it and raising BatchCliError.
         await self._run(
             [
                 "alpha",
@@ -221,7 +212,7 @@ class BatchCliClient(BatchTransport):
                 self.location,
                 "--quiet",
             ],
-            check=False,
+            check=True,
         )
 
     async def delete_job(self, jid: str) -> None:
@@ -230,8 +221,6 @@ class BatchCliClient(BatchTransport):
         Args:
             jid: Job ID.
         """
-        # Exit code is intentionally ignored here to preserve existing behaviour;
-        # the next commit starts checking it and raising BatchCliError.
         await self._run(
             [
                 "batch",
@@ -243,7 +232,7 @@ class BatchCliClient(BatchTransport):
                 "--location",
                 self.location,
             ],
-            check=False,
+            check=True,
         )
 
     async def close(self) -> None:
