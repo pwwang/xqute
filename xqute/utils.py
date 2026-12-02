@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import logging
 import re
@@ -21,6 +22,13 @@ logger.addHandler(RichHandler(show_path=False, omit_repeated_times=False))
 
 loglevel = os.getenv("XQUTE_LOG_LEVEL", LOGGER_LEVEL).upper()
 logger.setLevel(loglevel)
+
+
+def close_subprocess(proc: asyncio.subprocess.Process) -> None:
+    """Close the transport of a finished or abandoned subprocess, if still open."""
+    transport = getattr(proc, "_transport", None)
+    if transport is not None and not transport.is_closing():
+        transport.close()
 
 
 async def sanitize_mounts(

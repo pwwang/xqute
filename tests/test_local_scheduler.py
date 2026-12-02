@@ -24,7 +24,17 @@ async def test_scheduler(tmp_path):
     assert isinstance(pid, int)
 
 
-async def test_immediate_submission_failure(tmp_path):
+async def test_immediate_submission_failure(tmp_path, monkeypatch):
+
+    processes = []
+    create_subprocess_exec = asyncio.create_subprocess_exec
+
+    async def capture_process(*args, **kwargs):
+        proc = await create_subprocess_exec(*args, **kwargs)
+        processes.append(proc)
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", capture_process)
 
     class BadLocalScheduler(LocalScheduler):
         SUBMIT_JOB_SLEEP = 1
@@ -41,6 +51,9 @@ async def test_immediate_submission_failure(tmp_path):
 
     with pytest.raises(RuntimeError, match=r"bad_non_existent_command.+not found"):
         await scheduler.submit_job(job)
+
+    assert scheduler._processes == {}
+    assert processes[0]._transport.is_closing()
 
 
 async def test_killing_running_jobs(tmp_path):

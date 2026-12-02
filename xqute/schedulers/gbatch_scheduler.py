@@ -20,7 +20,7 @@ from ..defaults import (
     JobStatus,
     SLEEP_INTERVAL_GBATCH_STATUS_CHECK,
 )
-from ..utils import logger, sanitize_mounts
+from ..utils import close_subprocess, logger, sanitize_mounts
 from ..path import SpecPath
 
 if TYPE_CHECKING:
@@ -677,7 +677,10 @@ class GbatchScheduler(Scheduler):
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                 )
-                await proc.wait()
+                try:
+                    await proc.wait()
+                finally:
+                    close_subprocess(proc)
 
         status = await self._get_job_status(job)
         while status == "DELETION_IN_PROGRESS":  # pragma: no cover
@@ -720,14 +723,17 @@ class GbatchScheduler(Scheduler):
             stderr=asyncio.subprocess.STDOUT,
         )
 
-        stdout, _ = await proc.communicate()
-        if proc.returncode != 0:  # pragma: no cover
-            raise RuntimeError(
-                "Can't submit job to Google Cloud Batch: \n"
-                f"{stdout.decode()}\n"
-                "Check the configuration file:\n"
-                f"{conf_file}"
-            )
+        try:
+            stdout, _ = await proc.communicate()
+            if proc.returncode != 0:  # pragma: no cover
+                raise RuntimeError(
+                    "Can't submit job to Google Cloud Batch: \n"
+                    f"{stdout.decode()}\n"
+                    "Check the configuration file:\n"
+                    f"{conf_file}"
+                )
+        finally:
+            close_subprocess(proc)
 
         return jid
 
@@ -759,7 +765,10 @@ class GbatchScheduler(Scheduler):
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        await proc.wait()
+        try:
+            await proc.wait()
+        finally:
+            close_subprocess(proc)
 
     async def _get_job_status(self, job: Job) -> str:
         if not await job.jid_file.a_is_file():
@@ -801,13 +810,16 @@ class GbatchScheduler(Scheduler):
                 f"Failed to run gcloud describe for job {jid!r}: {exc}"
             ) from exc
 
-        stdout_bytes, _ = await proc.communicate()
-        if proc.returncode != 0:
-            return "UNKNOWN"
+        try:
+            stdout_bytes, _ = await proc.communicate()
+            if proc.returncode != 0:
+                return "UNKNOWN"
 
-        stdout = stdout_bytes.decode()
-        match = re.search(r"state: (.+)", stdout)
-        return match.group(1) if match else "UNKNOWN"
+            stdout = stdout_bytes.decode()
+            match = re.search(r"state: (.+)", stdout)
+            return match.group(1) if match else "UNKNOWN"
+        finally:
+            close_subprocess(proc)
 
     async def prefetch_statuses(
         self,
@@ -897,45 +909,48 @@ class GbatchScheduler(Scheduler):
                 )
                 return None
 
-            stdout, _ = await proc.communicate()
-            if proc.returncode != 0:
-                logger.warning(
-                    "/Sched-%s gcloud batch jobs list exited with %s; "
-                    "falling back to per-job CLI status checks.",
-                    self.name,
-                    proc.returncode,
-                )
-                return None
-
             try:
-                items = json.loads(stdout.decode())
-            except Exception as exc:
-                logger.warning(
-                    "/Sched-%s Failed to parse gcloud list output (%s); "
-                    "falling back to per-job CLI status checks.",
-                    self.name,
-                    exc,
-                )
-                return None
+                stdout, _ = await proc.communicate()
+                if proc.returncode != 0:
+                    logger.warning(
+                        "/Sched-%s gcloud batch jobs list exited with %s; "
+                        "falling back to per-job CLI status checks.",
+                        self.name,
+                        proc.returncode,
+                    )
+                    return None
 
-            if not isinstance(items, list):
-                return None
+                try:
+                    items = json.loads(stdout.decode())
+                except Exception as exc:
+                    logger.warning(
+                        "/Sched-%s Failed to parse gcloud list output (%s); "
+                        "falling back to per-job CLI status checks.",
+                        self.name,
+                        exc,
+                    )
+                    return None
 
-            by_jid = {}
-            for item in items:
-                if not isinstance(item, dict):
-                    continue
-                name = item.get("name")
-                status = item.get("status")
-                state = status.get("state") if isinstance(status, dict) else None
-                if (
-                    isinstance(name, str)
-                    and "/jobs/" in name
-                    and isinstance(state, str)
-                ):
-                    jid = name.rsplit("/jobs/", 1)[-1]
-                    if jid:
-                        by_jid[jid] = state
+                if not isinstance(items, list):
+                    return None
+
+                by_jid = {}
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    name = item.get("name")
+                    status = item.get("status")
+                    state = status.get("state") if isinstance(status, dict) else None
+                    if (
+                        isinstance(name, str)
+                        and "/jobs/" in name
+                        and isinstance(state, str)
+                    ):
+                        jid = name.rsplit("/jobs/", 1)[-1]
+                        if jid:
+                            by_jid[jid] = state
+            finally:
+                close_subprocess(proc)
 
         result: dict[int, str] = {}
         for job in active:

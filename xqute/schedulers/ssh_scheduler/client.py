@@ -8,6 +8,8 @@ from panpath import PanPath
 from tempfile import gettempdir
 from typing import Any
 
+from ...utils import close_subprocess
+
 
 class SSHClient:
     def __init__(
@@ -63,10 +65,15 @@ class SSHClient:
                 command.extend([self.server, "true"])
 
             proc = await asyncio.create_subprocess_exec(*command)
-            await proc.wait()
+            try:
+                await proc.wait()
 
-            if proc.returncode != 0 or not await self.is_connected:
-                raise RuntimeError(f"Failed to connect to SSH server: {self.server}")
+                if proc.returncode != 0 or not await self.is_connected:
+                    raise RuntimeError(
+                        f"Failed to connect to SSH server: {self.server}"
+                    )
+            finally:
+                close_subprocess(proc)
 
     async def disconnect(self):
         if await self.is_connected:
@@ -96,7 +103,10 @@ class SSHClient:
 
     async def run(self, *cmds: Any) -> int:
         proc = await self.create_proc(*cmds)
-        return await proc.wait()
+        try:
+            return await proc.wait()
+        finally:
+            close_subprocess(proc)
 
     async def submit(
         self,
@@ -112,8 +122,11 @@ class SSHClient:
             cwd or os.getcwd(),
             *cmds,
         )
-        stdout, stderr = await proc.communicate()
-        return proc.returncode, stdout, stderr
+        try:
+            stdout, stderr = await proc.communicate()
+            return proc.returncode, stdout, stderr
+        finally:
+            close_subprocess(proc)
 
     async def kill(self, pid: str):
         """Kill a job on SSH"""

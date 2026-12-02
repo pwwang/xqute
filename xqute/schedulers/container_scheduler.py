@@ -12,6 +12,7 @@ from typing import List, Sequence
 from ..job import Job
 from ..path import SpecPath
 from ..defaults import DEFAULT_WORKDIR_NAME, JOBCMD_WRAPPER_LANG
+from ..utils import close_subprocess
 from .local_scheduler import LocalScheduler
 from .gbatch_scheduler import GbatchScheduler, sanitize_mounts
 
@@ -333,12 +334,15 @@ class ContainerScheduler(LocalScheduler):
             # The process has already finished and no stdout/stderr files are
             # generated
             # Something went wrong with the wrapper script?
-            stderr = await proc.stdout.read()  # type: ignore
-            raise RuntimeError(
-                f"Failed to submit job #{job.index} (rc={proc.returncode}): "
-                f"{stderr.decode()}\n"
-                f"Command: {shlex.join(command)}\n"
-            )
+            try:
+                stderr = await proc.stdout.read()  # type: ignore
+                raise RuntimeError(
+                    f"Failed to submit job #{job.index} (rc={proc.returncode}): "
+                    f"{stderr.decode()}\n"
+                    f"Command: {shlex.join(command)}\n"
+                )
+            finally:
+                close_subprocess(proc)
 
         # don't await for the results, as this will run the real command
         return proc.pid

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import shlex
+import signal
 from typing import Any, List
 
 from panpath import LocalPath
@@ -12,6 +13,7 @@ from panpath import LocalPath
 from ..defaults import JobStatus
 from ..job import Job
 from ..scheduler import Scheduler
+from ..utils import close_subprocess
 
 
 def _pid_exists(pid: int) -> bool:
@@ -31,24 +33,33 @@ class LocalScheduler(Scheduler):
         job_class: The job class
     """
 
-    __slots__ = ("_watchers",)
+    __slots__ = ("_watchers", "_processes")
 
     name = "local"
     SUBMIT_JOB_SLEEP = 0.1
+    KILL_REAP_TIMEOUT = 5.0
+    CLEANUP_REAP_GRACE = 0.5
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._watchers: set[asyncio.Task[Any]] = set()
+        self._processes: dict[int, asyncio.subprocess.Process] = {}
 
-    async def _watch_child(self, proc: asyncio.subprocess.Process) -> None:
+    async def _watch_child(self, job: Job, proc: asyncio.subprocess.Process) -> None:
         """Wait for a child process to exit and wake the scheduler loop."""
         try:
             await proc.wait()
         finally:
+            # Cancelling proc.wait() leaves a running child alive. Closing
+            # its transport would SIGKILL the job, so only close transports
+            # whose child has actually exited.
+            if proc.returncode is not None:
+                close_subprocess(proc)
+                self._processes.pop(job.index, None)
             self._notify()
 
-    def _start_watcher(self, proc: asyncio.subprocess.Process) -> None:
-        task = asyncio.create_task(self._watch_child(proc))
+    def _start_watcher(self, job: Job, proc: asyncio.subprocess.Process) -> None:
+        task = asyncio.create_task(self._watch_child(job, proc))
         self._watchers.add(task)
         task.add_done_callback(self._watchers.discard)
 
@@ -57,14 +68,66 @@ class LocalScheduler(Scheduler):
         watchers = list(self._watchers)
         for task in watchers:
             task.cancel()
+        self._watchers.clear()
+
+        # Close only transports whose children have already exited. Closing a
+        # running child's transport kills it. This must stay before the first
+        # await so completed children are released even if cleanup is
+        # cancelled while gathering the watchers.
+        for index, proc in list(self._processes.items()):
+            if proc.returncode is not None:
+                close_subprocess(proc)
+                self._processes.pop(index, None)
+
         if watchers:
-            try:
-                await asyncio.gather(*watchers, return_exceptions=True)
-            finally:
-                self._watchers.clear()
+            await asyncio.gather(*watchers, return_exceptions=True)
+
+        # A child that exited microseconds before shutdown may not have been
+        # reaped yet, so returncode is still None even though it is gone. Give
+        # those one shared bounded chance to be reaped, so their transports are
+        # closed instead of being left to GC after the event loop is closed.
+        # wait() never kills: a live child simply keeps its transport.
+        pending = [
+            proc for proc in self._processes.values() if proc.returncode is None
+        ]
+        if pending:
+            waiters = [asyncio.ensure_future(proc.wait()) for proc in pending]
+            await asyncio.wait(waiters, timeout=self.CLEANUP_REAP_GRACE)
+            for waiter in waiters:
+                waiter.cancel()
+            await asyncio.gather(*waiters, return_exceptions=True)
+
+        # Watchers have already closed and forgotten the children that
+        # exited. Close anything that exited during the grace period, and
+        # forget the rest without closing them: a still-running child keeps
+        # its transport (as on master) rather than being killed. That is also
+        # what happens if cleanup is cancelled during the grace. Do not
+        # "simplify" this into closing every transport.
+        for index, proc in list(self._processes.items()):
+            if proc.returncode is not None:
+                close_subprocess(proc)
+            self._processes.pop(index, None)
 
     async def kill_running_jobs(self, jobs: List[Job]):
         await super().kill_running_jobs(jobs)
+        for index, proc in list(self._processes.items()):
+            if proc.returncode is None:
+                # proc is the wrapper and the session leader, so its pid is
+                # also the process group id. Kill the group so the real
+                # command (a child of the wrapper) is not left orphaned.
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+                try:
+                    await asyncio.wait_for(proc.wait(), self.KILL_REAP_TIMEOUT)
+                except (asyncio.TimeoutError, ProcessLookupError):
+                    pass
+            close_subprocess(proc)
+            self._processes.pop(index, None)
         await self.cleanup()
 
     async def transition_job_status(
@@ -143,6 +206,7 @@ class LocalScheduler(Scheduler):
             # The cwd is changed in the wrapper script instead.
             # cwd=self.cwd
         )
+        self._processes[job.index] = proc
 
         # wait for a while to make sure the process is running
         # this is to avoid the real command is not run when proc is recycled too early
@@ -151,7 +215,7 @@ class LocalScheduler(Scheduler):
 
         if await job.stdout_file.a_exists():  # pragma: no cover
             # job submitted successfully and already started very soon
-            self._start_watcher(proc)
+            self._start_watcher(job, proc)
             return proc.pid
 
         if proc.returncode is not None and proc.returncode != 0:
@@ -159,6 +223,8 @@ class LocalScheduler(Scheduler):
             # generated
             # Something went wrong with the wrapper script?
             stderr = await proc.stdout.read()  # type: ignore
+            self._processes.pop(job.index, None)
+            close_subprocess(proc)
             raise RuntimeError(
                 f"Failed to submit job #{job.index} (rc={proc.returncode}): "
                 f"{stderr.decode()}\n"
@@ -167,7 +233,7 @@ class LocalScheduler(Scheduler):
             )
 
         # don't await for the results, as this will run the real command
-        self._start_watcher(proc)
+        self._start_watcher(job, proc)
         return proc.pid
 
     async def kill_job(self, job: Job):
