@@ -47,8 +47,12 @@ class LocalScheduler(Scheduler):
         try:
             await proc.wait()
         finally:
-            close_subprocess(proc)
-            self._processes.pop(job.index, None)
+            # Cancelling proc.wait() leaves a running child alive. Closing
+            # its transport would SIGKILL the job, so only close transports
+            # whose child has actually exited.
+            if proc.returncode is not None:
+                close_subprocess(proc)
+                self._processes.pop(job.index, None)
             self._notify()
 
     def _start_watcher(self, job: Job, proc: asyncio.subprocess.Process) -> None:
@@ -61,15 +65,30 @@ class LocalScheduler(Scheduler):
         watchers = list(self._watchers)
         for task in watchers:
             task.cancel()
-        for proc in self._processes.values():
-            close_subprocess(proc)
-        self._processes.clear()
         self._watchers.clear()
+
+        # Close only transports whose children have already exited. Closing a
+        # running child's transport kills it. This must stay before the first
+        # await so completed children are released even if cleanup is
+        # cancelled while gathering the watchers.
+        for index, proc in list(self._processes.items()):
+            if proc.returncode is not None:
+                close_subprocess(proc)
+                self._processes.pop(index, None)
+
         if watchers:
-            try:
-                await asyncio.gather(*watchers, return_exceptions=True)
-            finally:
-                self._watchers.clear()
+            await asyncio.gather(*watchers, return_exceptions=True)
+
+        # Watchers have already closed and forgotten the children that
+        # exited. Anything still tracked had not exited when its watcher was
+        # cancelled; close it only if it has exited since. A still-running
+        # child keeps its transport (as on master) rather than being killed.
+        # That is also what happens if cleanup is cancelled during the
+        # gather. Do not "simplify" this into closing every transport.
+        for index, proc in list(self._processes.items()):
+            if proc.returncode is not None:
+                close_subprocess(proc)
+            self._processes.pop(index, None)
 
     async def kill_running_jobs(self, jobs: List[Job]):
         await super().kill_running_jobs(jobs)
@@ -168,6 +187,8 @@ class LocalScheduler(Scheduler):
             # generated
             # Something went wrong with the wrapper script?
             stderr = await proc.stdout.read()  # type: ignore
+            self._processes.pop(job.index, None)
+            close_subprocess(proc)
             raise RuntimeError(
                 f"Failed to submit job #{job.index} (rc={proc.returncode}): "
                 f"{stderr.decode()}\n"

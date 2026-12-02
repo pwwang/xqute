@@ -1,12 +1,40 @@
 """Regression tests for local subprocess transport cleanup."""
 
 import asyncio
+import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
 
 from xqute import Xqute
 from xqute.defaults import JobStatus
+from xqute.schedulers.local_scheduler import LocalScheduler, _pid_exists
+
+
+async def test_cleanup_does_not_kill_running_job(tmp_path):
+    scheduler = LocalScheduler(workdir=tmp_path)
+    job = await scheduler.create_job(0, ["sleep", "5"])
+    pid = None
+    try:
+        await scheduler.submit_job_and_update_status(job)
+        while job._status < JobStatus.SUBMITTED:
+            await asyncio.sleep(0.01)
+        pid = int(await job.get_jid())
+        assert _pid_exists(pid)
+
+        await scheduler.cleanup()
+        # Give a SIGKILL from cleanup time to take effect: a not-yet-reaped
+        # zombie also satisfies os.kill(pid, 0).
+        await asyncio.sleep(0.2)
+
+        assert _pid_exists(pid)
+    finally:
+        if pid is not None:
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
 
 
 async def test_local_process_transports_are_closed(tmp_path, monkeypatch):
@@ -26,7 +54,6 @@ async def test_local_process_transports_are_closed(tmp_path, monkeypatch):
     while not all(job._status >= JobStatus.SUBMITTED for job in xqute.jobs):
         await asyncio.sleep(0.01)
 
-    xqute.cancel()
     await xqute.stop_feeding()
 
     assert len(processes) == 2
@@ -44,14 +71,24 @@ from xqute import Xqute
 from xqute.defaults import JobStatus
 
 async def main():
+    processes = []
+    create_subprocess_exec = asyncio.create_subprocess_exec
+
+    async def capture_process(*args, **kwargs):
+        proc = await create_subprocess_exec(*args, **kwargs)
+        processes.append(proc)
+        return proc
+
+    asyncio.create_subprocess_exec = capture_process
     xqute = Xqute("local", forks=2, workdir=sys.argv[1])
     await xqute.feed(["sleep", "0.3"])
     await xqute.feed(["sleep", "0.3"])
     await xqute.run_until_complete(keep_feeding=True)
     while not all(job._status >= JobStatus.SUBMITTED for job in xqute.jobs):
         await asyncio.sleep(0.01)
-    xqute.cancel()
     await xqute.stop_feeding()
+    assert all(proc._transport.is_closing() for proc in processes)
+    assert xqute.scheduler._processes == {}
 
 asyncio.run(main())
 time.sleep(1.0)
