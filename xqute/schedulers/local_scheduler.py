@@ -38,6 +38,7 @@ class LocalScheduler(Scheduler):
     name = "local"
     SUBMIT_JOB_SLEEP = 0.1
     KILL_REAP_TIMEOUT = 5.0
+    CLEANUP_REAP_GRACE = 0.5
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -81,12 +82,27 @@ class LocalScheduler(Scheduler):
         if watchers:
             await asyncio.gather(*watchers, return_exceptions=True)
 
+        # A child that exited microseconds before shutdown may not have been
+        # reaped yet, so returncode is still None even though it is gone. Give
+        # those one shared bounded chance to be reaped, so their transports are
+        # closed instead of being left to GC after the event loop is closed.
+        # wait() never kills: a live child simply keeps its transport.
+        pending = [
+            proc for proc in self._processes.values() if proc.returncode is None
+        ]
+        if pending:
+            waiters = [asyncio.ensure_future(proc.wait()) for proc in pending]
+            await asyncio.wait(waiters, timeout=self.CLEANUP_REAP_GRACE)
+            for waiter in waiters:
+                waiter.cancel()
+            await asyncio.gather(*waiters, return_exceptions=True)
+
         # Watchers have already closed and forgotten the children that
-        # exited. Anything still tracked had not exited when its watcher was
-        # cancelled; close it only if it has exited since. A still-running
-        # child keeps its transport (as on master) rather than being killed.
-        # That is also what happens if cleanup is cancelled during the
-        # gather. Do not "simplify" this into closing every transport.
+        # exited. Close anything that exited during the grace period, and
+        # forget the rest without closing them: a still-running child keeps
+        # its transport (as on master) rather than being killed. That is also
+        # what happens if cleanup is cancelled during the grace. Do not
+        # "simplify" this into closing every transport.
         for index, proc in list(self._processes.items()):
             if proc.returncode is not None:
                 close_subprocess(proc)
