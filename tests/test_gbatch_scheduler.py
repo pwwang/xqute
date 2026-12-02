@@ -1,3 +1,4 @@
+import asyncio
 import os
 import json
 import stat
@@ -7,6 +8,7 @@ from panpath import PanPath
 from pathlib import Path
 from unittest.mock import patch
 
+from xqute.job import Job
 from xqute.schedulers.gbatch_scheduler import GbatchScheduler
 from xqute.defaults import JobStatus
 
@@ -1269,3 +1271,136 @@ async def test_job_is_running_uses_prefetched_state_during_recheck(
     calls = log_file.read_text(encoding="utf-8").splitlines()
     assert len([c for c in calls if c.startswith("batch jobs list")]) == 1
     assert len([c for c in calls if c.startswith("batch jobs describe")]) == 0
+
+
+async def test_prefetch_job_states_steady_state_cadence(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """Over 61 sweeps (counters 1..61) with 3 RUNNING jobs and recheck_interval=60,
+    gcloud is invoked exactly once (a single jobs list) and never on non-recheck sweeps.
+    """
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    monkeypatch.setenv(
+        "MOCK_GCLOUD_JOBS",
+        json.dumps(
+            {
+                "gbatch-cad-0": "RUNNING",
+                "gbatch-cad-1": "RUNNING",
+                "gbatch-cad-2": "RUNNING",
+            }
+        ),
+    )
+
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=gcloud,
+        workdir=workdir,
+        recheck_interval=60,
+    )
+    jobs = []
+    for i in range(3):
+        job = await scheduler.create_job(i, ["echo", str(i)])
+        await job.set_jid(f"gbatch-cad-{i}")
+        await job.set_status(JobStatus.RUNNING)
+        jobs.append(job)
+
+    prev_count = 0
+    for counter in range(1, 62):
+        done = await scheduler.check_all_done(jobs, polling_counter=counter)
+        assert done is False
+        calls = (
+            log_file.read_text(encoding="utf-8").splitlines()
+            if log_file.exists()
+            else []
+        )
+        if (counter + 1) % 60 != 0:
+            assert len(calls) == prev_count, (
+                f"Unexpected gcloud call on non-recheck sweep {counter}: {calls}"
+            )
+        prev_count = len(calls)
+
+    calls = log_file.read_text(encoding="utf-8").splitlines()
+    assert len(calls) == 1
+    assert calls[0].startswith("batch jobs list")
+
+
+async def test_prefetch_job_states_resumed_job_uses_disk_jid(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """A resumed job (_jid=None, job.jid on disk) is included in the batched map
+    and causes zero describe calls on a recheck sweep.
+    """
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    monkeypatch.setenv(
+        "MOCK_GCLOUD_JOBS",
+        json.dumps({"gbatch-resumed-0": "RUNNING"}),
+    )
+
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=gcloud,
+        workdir=workdir,
+        recheck_interval=60,
+    )
+    job = await scheduler.create_job(0, ["echo", "0"])
+    await job.jid_file.a_write_text("gbatch-resumed-0\n")
+    job._jid = None
+    await job.set_status(JobStatus.RUNNING)
+
+    done = await scheduler.check_all_done([job], polling_counter=59)
+
+    assert done is False
+    assert job._status == JobStatus.RUNNING
+    assert job._jid is not None
+    calls = log_file.read_text(encoding="utf-8").splitlines()
+    list_calls = [c for c in calls if c.startswith("batch jobs list")]
+    describe_calls = [c for c in calls if c.startswith("batch jobs describe")]
+    assert len(list_calls) == 1
+    assert len(describe_calls) == 0
+
+
+async def test_prefetch_statuses_respects_concurrency_limit(
+    gcloud, workdir, monkeypatch
+):
+    """prefetch_statuses never has more than status_prefetch_concurrency reads
+    in flight at once.
+    """
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=gcloud,
+        workdir=workdir,
+    )
+    limit = scheduler.status_prefetch_concurrency
+    num_jobs = max(12, limit * 3)
+    jobs = []
+    for i in range(num_jobs):
+        job = await scheduler.create_job(i, ["echo", str(i)])
+        job._status = JobStatus.RUNNING
+        jobs.append(job)
+
+    in_flight = 0
+    max_in_flight = 0
+
+    async def tracked_read(self):
+        nonlocal in_flight, max_in_flight
+        in_flight += 1
+        max_in_flight = max(max_in_flight, in_flight)
+        try:
+            await asyncio.sleep(0.01)
+            return JobStatus.RUNNING
+        finally:
+            in_flight -= 1
+
+    monkeypatch.setattr(Job, "_read_status_file", tracked_read)
+
+    statuses = await scheduler.prefetch_statuses(jobs, polling_counter=0)
+
+    assert len(statuses) == num_jobs
+    assert max_in_flight <= limit
+    if limit > 1:
+        assert max_in_flight == limit

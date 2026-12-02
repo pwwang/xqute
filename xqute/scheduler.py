@@ -536,13 +536,21 @@ class Scheduler(ABC):
 
         return True
 
-    async def prefetch_statuses(self, jobs: List[Job]) -> dict[int, int] | None:
+    async def prefetch_statuses(
+        self,
+        jobs: List[Job],
+        polling_counter: int = 0,
+    ) -> dict[int, int] | None:
         """One coalesced pass for the whole sweep: {job.index: status},
         or None to fall back.
         """
         return None
 
-    async def prefetch_job_states(self, jobs: List[Job]) -> dict[int, str] | None:
+    async def prefetch_job_states(
+        self,
+        jobs: List[Job],
+        polling_counter: int = 0,
+    ) -> dict[int, str] | None:
         """One coalesced backend-liveness query: {job.index: backend state},
         or None to fall back.
         """
@@ -572,8 +580,8 @@ class Scheduler(ABC):
             polling_counter,
         )
 
-        prefetched_statuses = await self.prefetch_statuses(jobs)
-        prefetched_states = await self.prefetch_job_states(jobs)
+        prefetched_statuses = await self.prefetch_statuses(jobs, polling_counter)
+        prefetched_states = await self.prefetch_job_states(jobs, polling_counter)
         self._prefetched_job_states = prefetched_states or {}
         try:
             for job in jobs:

@@ -13,7 +13,7 @@ async def test_check_all_done_uses_prefetch_statuses(tmp_path, monkeypatch):
     """
 
     class PrefetchScheduler(LocalScheduler):
-        async def prefetch_statuses(self, jobs):
+        async def prefetch_statuses(self, jobs, polling_counter=0):
             return {0: JobStatus.FINISHED}
 
     scheduler = PrefetchScheduler(workdir=tmp_path)
@@ -55,3 +55,19 @@ async def test_check_all_done_falls_back_when_prefetch_returns_none(
     assert done is True
     assert job._status == JobStatus.FINISHED
     assert calls == [(0, True)]
+
+
+async def test_read_status_file_skips_is_file_probe(tmp_path, monkeypatch):
+    """_read_status_file reads directly via a_read_text without a_is_file."""
+    scheduler = LocalScheduler(workdir=tmp_path)
+    job = await scheduler.create_job(0, ["echo", "1"])
+
+    async def fail_is_file(self):
+        raise AssertionError("a_is_file should not be called by _read_status_file")
+
+    monkeypatch.setattr(type(job.status_file), "a_is_file", fail_is_file)
+
+    assert await job._read_status_file() is None
+
+    await job.status_file.a_write_text(str(JobStatus.RUNNING))
+    assert await job._read_status_file() == JobStatus.RUNNING

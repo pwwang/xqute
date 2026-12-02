@@ -144,13 +144,12 @@ class Job:
         Returns:
             The status int, or None if absent or unreadable.
         """
-        if not await self.status_file.a_is_file():
-            return None
         try:
             status_text = await self.status_file.a_read_text()
             return int(status_text)
         except (
             FileNotFoundError,
+            OSError,
             ValueError,
             TypeError,
         ):  # pragma: no cover

@@ -98,7 +98,10 @@ class GbatchScheduler(Scheduler):
 
     name = "gbatch"
     DEFAULT_MOUNTED_ROOT = "/mnt/disks"
-    status_prefetch_concurrency = 16
+    # Measured best on 160-job GCS-emulator sweep (10 runs): conc=1 141 ms,
+    # conc=4 126 ms median / 129 ms mean (no stalls), conc=8 302 ms mean
+    # (1 s tail spikes), conc=16/32 >1000 ms median.
+    status_prefetch_concurrency = 4
 
     __slots__ = Scheduler.__slots__ + (
         "gcloud",
@@ -647,7 +650,11 @@ class GbatchScheduler(Scheduler):
         match = re.search(r"state: (.+)", stdout)
         return match.group(1) if match else "UNKNOWN"
 
-    async def prefetch_statuses(self, jobs: list[Job]) -> dict[int, int] | None:
+    async def prefetch_statuses(
+        self,
+        jobs: list[Job],
+        polling_counter: int = 0,
+    ) -> dict[int, int] | None:
         """Read status files concurrently for active jobs without mutating them."""
         active = [
             job
@@ -667,7 +674,11 @@ class GbatchScheduler(Scheduler):
         pairs = await asyncio.gather(*(_read_one(job) for job in active))
         return {idx: st for idx, st in pairs if st is not None}
 
-    async def prefetch_job_states(self, jobs: list[Job]) -> dict[int, str] | None:
+    async def prefetch_job_states(
+        self,
+        jobs: list[Job],
+        polling_counter: int = 0,
+    ) -> dict[int, str] | None:
         """Query Google Cloud Batch once for all active jobs' backend states."""
         active = [
             job
@@ -676,6 +687,12 @@ class GbatchScheduler(Scheduler):
             in (JobStatus.SUBMITTED, JobStatus.RUNNING, JobStatus.KILLING)
         ]
         if not active:
+            return {}
+
+        if not (
+            any(job._status == JobStatus.SUBMITTED for job in active)
+            or (polling_counter + 1) % self.recheck_interval == 0
+        ):
             return {}
 
         command = [
@@ -731,10 +748,12 @@ class GbatchScheduler(Scheduler):
 
         result: dict[int, str] = {}
         for job in active:
-            if job._jid is not None:
-                jid_str = str(job._jid)
-                if jid_str in by_jid:
-                    result[job.index] = by_jid[jid_str]
+            jid = job._jid or await job.get_jid()
+            if jid is None:
+                continue
+            jid_str = str(jid).strip()
+            if jid_str and jid_str in by_jid:
+                result[job.index] = by_jid[jid_str]
         return result
 
     async def job_fails_before_running(self, job: Job) -> bool:
