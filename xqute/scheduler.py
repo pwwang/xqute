@@ -7,7 +7,7 @@ import shlex
 import signal
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, List, Type
+from typing import Any, Callable, List, Type
 
 from panpath import CloudPath
 from diot import Diot  # type: ignore
@@ -77,6 +77,7 @@ class Scheduler(ABC):
         "timeout",
         "_post_init_called",
         "_prefetched_job_states",
+        "_notify_wakeup",
     )
 
     # The name of the scheduler
@@ -117,6 +118,15 @@ class Scheduler(ABC):
         self.config = Diot(**kwargs)
         self._post_init_called = False
         self._prefetched_job_states: dict[int, str] = {}
+        self._notify_wakeup: Callable[[], Any] | None = None
+
+    def _notify(self) -> None:
+        """Signal the owning event loop that job state may have changed."""
+        if self._notify_wakeup is not None:
+            self._notify_wakeup()
+
+    async def cleanup(self) -> None:
+        """Release scheduler resources at the end of a run."""
 
     async def post_init(self):
         """Post initialization for the scheduler
@@ -279,6 +289,7 @@ class Scheduler(ABC):
         if is_killed:
             logger.debug("/Job-%s Calling on_job_killed hook ...", job.index)
             await plugin.hooks.on_job_killed(self, job)
+            self._notify()
             return
 
         # Handle status-specific logic
@@ -299,6 +310,12 @@ class Scheduler(ABC):
             # Clean up jid file
             await job.jid_file.a_unlink(missing_ok=True)
 
+            if not (
+                job._error_retry
+                and job.trial_count < job._num_retries  # type: ignore
+            ):
+                self._notify()
+
             # Handle halt strategy
             if self.error_strategy == JobErrorStrategy.HALT:
                 logger.error(
@@ -315,6 +332,7 @@ class Scheduler(ABC):
 
             # Clean up jid file
             await job.jid_file.a_unlink(missing_ok=True)
+            self._notify()
 
         elif new_status == JobStatus.RUNNING:
             # Call started hook

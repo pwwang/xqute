@@ -1,8 +1,13 @@
 """The scheduler to run jobs locally"""
 
+from __future__ import annotations
+
 import asyncio
 import os
 import shlex
+from typing import Any, List
+
+from panpath import LocalPath
 
 from ..defaults import JobStatus
 from ..job import Job
@@ -26,8 +31,91 @@ class LocalScheduler(Scheduler):
         job_class: The job class
     """
 
+    __slots__ = ("_watchers",)
+
     name = "local"
     SUBMIT_JOB_SLEEP = 0.1
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._watchers: set[asyncio.Task[Any]] = set()
+
+    async def _watch_child(self, proc: asyncio.subprocess.Process) -> None:
+        """Wait for a child process to exit and wake the scheduler loop."""
+        try:
+            await proc.wait()
+        finally:
+            self._notify()
+
+    def _start_watcher(self, proc: asyncio.subprocess.Process) -> None:
+        task = asyncio.create_task(self._watch_child(proc))
+        self._watchers.add(task)
+        task.add_done_callback(self._watchers.discard)
+
+    async def cleanup(self) -> None:
+        """Cancel and await any remaining child watcher tasks."""
+        watchers = list(self._watchers)
+        for task in watchers:
+            task.cancel()
+        if watchers:
+            try:
+                await asyncio.gather(*watchers, return_exceptions=True)
+            finally:
+                self._watchers.clear()
+
+    async def kill_running_jobs(self, jobs: List[Job]):
+        await super().kill_running_jobs(jobs)
+        await self.cleanup()
+
+    async def transition_job_status(
+        self,
+        job: Job,
+        new_status: int,
+        *args,
+        **kwargs,
+    ):
+        await super().transition_job_status(job, new_status, *args, **kwargs)
+        if new_status == JobStatus.SUBMITTED:
+            # A fast child may have exited during SUBMIT_JOB_SLEEP or set_jid
+            # before job._status reached SUBMITTED, so its _watch_child wakeup
+            # fired while check_all_done still skipped this job.
+            self._notify()
+
+    async def prefetch_statuses(
+        self,
+        jobs: List[Job],
+        polling_counter: int = 0,
+    ) -> dict[int, int] | None:
+        """Read all active local job.status files in a single thread hop."""
+        active = [
+            job
+            for job in jobs
+            if job._status
+            in (JobStatus.SUBMITTED, JobStatus.RUNNING, JobStatus.KILLING)
+        ]
+        if not active:
+            return None
+
+        targets: list[tuple[int, str]] = []
+        for job in active:
+            status_file = job.status_file
+            # Fall back to the base per-job path if any active job uses a
+            # non-local path (e.g. a cloud workdir on LocalScheduler).
+            if not isinstance(status_file, LocalPath):
+                return None
+            targets.append((job.index, os.fspath(status_file)))
+
+        def _read_all() -> dict[int, int]:
+            result: dict[int, int] = {}
+            for index, path in targets:
+                try:
+                    with open(path, "r", encoding="utf-8") as f:
+                        result[index] = int(f.read())
+                except (OSError, ValueError, TypeError):
+                    pass
+            return result
+
+        return await asyncio.to_thread(_read_all)
 
     async def submit_job(self, job: Job) -> int:
         """Submit a job locally
@@ -63,6 +151,7 @@ class LocalScheduler(Scheduler):
 
         if await job.stdout_file.a_exists():  # pragma: no cover
             # job submitted successfully and already started very soon
+            self._start_watcher(proc)
             return proc.pid
 
         if proc.returncode is not None and proc.returncode != 0:
@@ -78,6 +167,7 @@ class LocalScheduler(Scheduler):
             )
 
         # don't await for the results, as this will run the real command
+        self._start_watcher(proc)
         return proc.pid
 
     async def kill_job(self, job: Job):

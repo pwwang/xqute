@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from xqute.defaults import JobStatus
 from xqute.job import Job
+from xqute.scheduler import Scheduler
 from xqute.schedulers.local_scheduler import LocalScheduler
 
 
@@ -35,7 +36,11 @@ async def test_check_all_done_falls_back_when_prefetch_returns_none(
     tmp_path, monkeypatch
 ):
     """When prefetch_statuses returns None, the per-job get_status path runs."""
-    scheduler = LocalScheduler(workdir=tmp_path)
+
+    class BasePrefetchScheduler(LocalScheduler):
+        prefetch_statuses = Scheduler.prefetch_statuses
+
+    scheduler = BasePrefetchScheduler(workdir=tmp_path)
     job = await scheduler.create_job(0, ["echo", "1"])
     await job.set_status(JobStatus.SUBMITTED)
     await job.status_file.a_write_text(str(JobStatus.FINISHED))

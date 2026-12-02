@@ -62,6 +62,7 @@ async def test_killing_running_jobs(tmp_path):
     assert await job2.get_status(True) == JobStatus.FINISHED
     assert await job1.get_rc() != 0
     assert await job2.get_rc() != 0
+    assert scheduler._watchers == set()
 
 
 async def test_cwd(tmp_path):
@@ -132,3 +133,83 @@ async def test_set_status_is_monotonic(tmp_path):
     # FAILED outranks FINISHED, so a real failure is still recorded.
     await job.set_status(JobStatus.FAILED)
     assert int(await job.status_file.a_read_text()) == JobStatus.FAILED
+
+
+async def test_local_prefetch_statuses(tmp_path):
+    # Use a distinct mounted_workdir to prove prefetch reads the on-disk host path
+    # rather than the mounted path.
+    scheduler = LocalScheduler(
+        workdir=tmp_path,
+        mounted_workdir="/nonexistent/mounted",
+    )
+    j0 = await scheduler.create_job(0, ["echo", "0"])
+    j1 = await scheduler.create_job(1, ["echo", "1"])
+    j2 = await scheduler.create_job(2, ["echo", "2"])
+    j3 = await scheduler.create_job(3, ["echo", "3"])
+
+    j0._status = JobStatus.SUBMITTED
+    j1._status = JobStatus.RUNNING
+    j2._status = JobStatus.KILLING
+    j3._status = JobStatus.INIT
+
+    assert str(j0.status_file) == str(tmp_path / "0" / "job.status")
+    assert str(j0.status_file.mounted) == "/nonexistent/mounted/0/job.status"
+
+    await j0.status_file.a_write_text(str(JobStatus.RUNNING))
+    await j1.status_file.a_write_text(str(JobStatus.FINISHED))
+    await j2.status_file.a_write_text(str(JobStatus.FAILED))
+    await j3.status_file.a_write_text(str(JobStatus.FINISHED))
+
+    statuses = await scheduler.prefetch_statuses([j0, j1, j2, j3])
+    assert statuses == {
+        0: JobStatus.RUNNING,
+        1: JobStatus.FINISHED,
+        2: JobStatus.FAILED,
+    }
+    # _status must not be mutated by prefetch_statuses
+    assert j0._status == JobStatus.SUBMITTED
+    assert j1._status == JobStatus.RUNNING
+    assert j2._status == JobStatus.KILLING
+    assert j3._status == JobStatus.INIT
+
+    # Corrupt status file is skipped without failing the sweep
+    await j1.status_file.a_write_text("not-an-int")
+    statuses = await scheduler.prefetch_statuses([j0, j1, j2, j3])
+    assert statuses == {
+        0: JobStatus.RUNNING,
+        2: JobStatus.FAILED,
+    }
+
+    # No active jobs -> None
+    assert await scheduler.prefetch_statuses([j3]) is None
+
+    # Non-local (cloud) status file -> None
+    cloud_sched = LocalScheduler(workdir=f"{BUCKET}/xqute_local_prefetch_test")
+    cj = await cloud_sched.create_job(0, ["echo", "0"])
+    cj._status = JobStatus.SUBMITTED
+    assert await cloud_sched.prefetch_statuses([cj]) is None
+
+
+async def test_local_prefetch_one_thread_hop(tmp_path, monkeypatch):
+    scheduler = LocalScheduler(workdir=tmp_path)
+    jobs = []
+    for i, st in enumerate(
+        (JobStatus.SUBMITTED, JobStatus.RUNNING, JobStatus.KILLING)
+    ):
+        job = await scheduler.create_job(i, ["echo", str(i)])
+        job._status = st
+        await job.status_file.a_write_text(str(JobStatus.RUNNING))
+        jobs.append(job)
+
+    orig_to_thread = asyncio.to_thread
+    calls = 0
+
+    async def counting_to_thread(func, *args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return await orig_to_thread(func, *args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "to_thread", counting_to_thread)
+
+    await scheduler.check_all_done(jobs, polling_counter=0)
+    assert calls == 1
