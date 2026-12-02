@@ -5,6 +5,7 @@ import hashlib
 
 from ..job import Job
 from ..scheduler import Scheduler
+from ..utils import close_subprocess
 
 
 class SgeScheduler(Scheduler):
@@ -72,15 +73,20 @@ class SgeScheduler(Scheduler):
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, stderr = await proc.communicate()
-        if proc.returncode != 0:  # pragma: no cover
-            raise RuntimeError(f"Can't submit job to SGE: {stderr.decode()}")
-
-        # Your job 613815 (...) has been submitted
         try:
-            job_id = stdout.decode().split()[2]
-        except Exception:  # pragma: no cover
-            raise RuntimeError("Can't get job id from qsub output.", stdout, stderr)
+            stdout, stderr = await proc.communicate()
+            if proc.returncode != 0:  # pragma: no cover
+                raise RuntimeError(f"Can't submit job to SGE: {stderr.decode()}")
+
+            # Your job 613815 (...) has been submitted
+            try:
+                job_id = stdout.decode().split()[2]
+            except Exception:  # pragma: no cover
+                raise RuntimeError(
+                    "Can't get job id from qsub output.", stdout, stderr
+                )
+        finally:
+            close_subprocess(proc)
 
         return job_id
 
@@ -96,7 +102,10 @@ class SgeScheduler(Scheduler):
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        await proc.wait()
+        try:
+            await proc.wait()
+        finally:
+            close_subprocess(proc)
 
     async def job_is_running(self, job: Job) -> bool:
         """Tell if a job is really running, not only the job.jid_file
@@ -124,4 +133,7 @@ class SgeScheduler(Scheduler):
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        return await proc.wait() == 0
+        try:
+            return await proc.wait() == 0
+        finally:
+            close_subprocess(proc)

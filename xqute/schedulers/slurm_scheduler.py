@@ -5,6 +5,7 @@ import hashlib
 
 from ..job import Job
 from ..scheduler import Scheduler
+from ..utils import close_subprocess
 
 
 class SlurmScheduler(Scheduler):
@@ -68,15 +69,18 @@ class SlurmScheduler(Scheduler):
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
         )
-        rc = await proc.wait()
-        if rc != 0:  # pragma: no cover
-            stderr = await proc.stdout.read()
-            raise Exception(stderr.decode().strip())
+        try:
+            rc = await proc.wait()
+            if rc != 0:  # pragma: no cover
+                stderr = await proc.stdout.read()
+                raise Exception(stderr.decode().strip())
 
-        stdout = await proc.stdout.read()
-        # salloc: Granted job allocation 65537
-        # sbatch: Submitted batch job 65537
-        return stdout.decode().strip().split()[-1]
+            stdout = await proc.stdout.read()
+            # salloc: Granted job allocation 65537
+            # sbatch: Submitted batch job 65537
+            return stdout.decode().strip().split()[-1]
+        finally:
+            close_subprocess(proc)
 
     async def kill_job(self, job: Job):
         """Kill a job on Slurm
@@ -90,7 +94,10 @@ class SlurmScheduler(Scheduler):
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        await proc.wait()
+        try:
+            await proc.wait()
+        finally:
+            close_subprocess(proc)
 
     async def _get_job_status(self, job: Job) -> str:
         """Tell the status of a job on Slurm
@@ -117,13 +124,16 @@ class SlurmScheduler(Scheduler):
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        await proc.wait()
-        if proc.returncode != 0:
-            return "UNKNOWN"
+        try:
+            await proc.wait()
+            if proc.returncode != 0:
+                return "UNKNOWN"
 
-        # ['8792', 'queue', 'merge', 'user', 'R', '7:34:34', '1', 'server']
-        stdout = await proc.stdout.read()
-        return stdout.decode().strip().split()[4].upper()  # type: ignore
+            # ['8792', 'queue', 'merge', 'user', 'R', '7:34:34', '1', 'server']
+            stdout = await proc.stdout.read()
+            return stdout.decode().strip().split()[4].upper()  # type: ignore
+        finally:
+            close_subprocess(proc)
 
     async def job_fails_before_running(self, job: Job) -> bool:  # pragma: no cover
         status = await self._get_job_status(job)

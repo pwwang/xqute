@@ -7,9 +7,16 @@ import subprocess
 import sys
 from pathlib import Path
 
+from panpath import PanPath
+
 from xqute import Xqute
 from xqute.defaults import JobStatus
+from xqute.schedulers.gbatch_scheduler import GbatchScheduler
 from xqute.schedulers.local_scheduler import LocalScheduler, _pid_exists
+
+from .conftest import BUCKET
+
+MOCKS = Path(__file__).parent / "mocks"
 
 
 async def test_cleanup_does_not_kill_running_job(tmp_path):
@@ -186,3 +193,55 @@ print("LOCAL_TRANSPORTS_CLOSED")
     assert "LOCAL_TRANSPORTS_CLOSED" in result.stdout
     assert "Event loop is closed" not in result.stderr
     assert "BaseSubprocessTransport" not in result.stderr
+
+
+async def test_gbatch_cli_subprocess_transports_are_closed(monkeypatch):
+    class FakeTransport:
+        def __init__(self):
+            self.closed = False
+
+        def is_closing(self):
+            return self.closed
+
+        def close(self):
+            self.closed = True
+
+    class FakeProcess:
+        def __init__(self):
+            self._transport = FakeTransport()
+            self.returncode = None
+
+        async def communicate(self):
+            self.returncode = 0
+            return b"", b""
+
+        async def wait(self):
+            self.returncode = 0
+            return 0
+
+    processes = []
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        proc = FakeProcess()
+        processes.append(proc)
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
+
+    workdir = PanPath(f"{BUCKET}/xqute_gbatch_transport/test")
+    await workdir.a_mkdir(exist_ok=True, parents=True)
+    try:
+        scheduler = GbatchScheduler(
+            project="test-project",
+            location="us-central1",
+            gcloud=str(MOCKS / "gcloud"),
+            workdir=workdir,
+            api="cli",
+        )
+        job = await scheduler.create_job(0, ["echo", "1"])
+        assert (await scheduler.submit_job(job)).startswith("gbatch-")
+
+        assert processes
+        assert all(proc._transport.is_closing() for proc in processes)
+    finally:
+        await workdir.a_rmtree(ignore_errors=True)
