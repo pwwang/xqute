@@ -23,8 +23,8 @@ dependencies = [
 path = "xqute/__init__.py"
 
 [project.optional-dependencies]
-gcs = ["gcloud-aio-storage>=8.0.0"]
-gs = ["gcloud-aio-storage>=8.0.0"]
+gcs = ["gcloud-aio-storage>=8.0.0", "aiohttp>=3.8"]
+gs = ["gcloud-aio-storage>=8.0.0", "aiohttp>=3.8"]
 cloudsh = ["cloudsh>=0.3"]
 
 [project.urls]
