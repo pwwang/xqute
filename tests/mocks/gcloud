@@ -1,6 +1,15 @@
 #!/usr/bin/env python
 
+import json
+import os
 import sys
+
+
+def log_invocation():
+    log_path = os.environ.get("MOCK_GCLOUD_LOG")
+    if log_path:
+        with open(log_path, "a", encoding="utf-8") as fh:
+            fh.write(" ".join(sys.argv[1:]) + "\n")
 
 
 def submit_job():
@@ -22,7 +31,22 @@ def delete_job():
     sys.exit(0)
 
 
+def list_jobs():
+    raw = os.environ.get("MOCK_GCLOUD_JOBS", "")
+    jobs_map = json.loads(raw) if raw else {}
+    items = [
+        {
+            "name": f"projects/test-project/locations/us-central1/jobs/{jid}",
+            "status": {"state": state},
+        }
+        for jid, state in jobs_map.items()
+    ]
+    print(json.dumps(items))
+    sys.exit(0)
+
+
 if __name__ == "__main__":
+    log_invocation()
     command = sys.argv[1]
     if command == "batch":
         subcommand = sys.argv[2]
@@ -34,4 +58,6 @@ if __name__ == "__main__":
                 describe_job(sys.argv[4])
             elif action == "delete":
                 delete_job()
+            elif action == "list":
+                list_jobs()
     sys.exit(1)

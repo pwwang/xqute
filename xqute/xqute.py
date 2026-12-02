@@ -119,6 +119,7 @@ class Xqute:
             loop.add_signal_handler(sig, functools.partial(self.cancel, sig))
 
         self._tasks: asyncio.Task | None = None
+        self._wake: asyncio.Event | None = None
 
         logger.debug("/%s Calling on_init hook ...", self.name)
         plugin.hooks.on_init(self)
@@ -183,7 +184,7 @@ class Xqute:
                     logger.debug("/Producer Hit max forks of scheduler ...")
                     self.buffer_queue.appendleft(job)
                     # Wait longer when hitting max forks to reduce polling overhead
-                    await asyncio.sleep(SLEEP_INTERVAL_PRODUCER_MAX_FORKS)
+                    await self._pause(SLEEP_INTERVAL_PRODUCER_MAX_FORKS)
                     continue
 
                 await job.set_status(JobStatus.QUEUED)
@@ -295,6 +296,17 @@ class Xqute:
 
             self._completion_task = None
 
+    async def _pause(self, seconds: float) -> None:
+        """Sleep up to `seconds`, waking early when `self._wake` is set."""
+        if self._wake is None:
+            await asyncio.sleep(seconds)
+            return
+        self._wake.clear()
+        try:
+            await asyncio.wait_for(self._wake.wait(), timeout=seconds)
+        except asyncio.TimeoutError:
+            pass
+
     async def _polling_jobs(self) -> None:
         """Polling the jobs to see if they are all done.
 
@@ -309,7 +321,7 @@ class Xqute:
             while self._cancelling is False and not await self.scheduler.check_all_done(
                 self.jobs, polling_counter
             ):
-                await asyncio.sleep(SLEEP_INTERVAL_POLLING_JOBS)
+                await self._pause(SLEEP_INTERVAL_POLLING_JOBS)
                 polling_counter += 1
 
             if self._cancelling is False:
@@ -348,6 +360,8 @@ class Xqute:
             ```
         """
         self._keep_feeding = keep_feeding
+        self._wake = asyncio.Event()
+        self.scheduler._notify_wakeup = self._wake.set
 
         if keep_feeding:
             # Start completion tasks in background
@@ -374,6 +388,9 @@ class Xqute:
         except asyncio.CancelledError:
             logger.debug("/%s Completion tasks cancelled ...", self.name)
         finally:
+            self._wake = None
+            self.scheduler._notify_wakeup = None
+            await self.scheduler.cleanup()
             logger.info("/%s Done!", self.name)
             if self.plugin_context:
                 self.plugin_context.__exit__()

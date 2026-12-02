@@ -5074,10 +5074,14 @@ cloudsh = [
     { name = "cloudsh" },
 ]
 gcs = [
+    { name = "aiohttp", version = "3.13.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "aiohttp", version = "3.14.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
     { name = "gcloud-aio-storage", version = "9.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
     { name = "gcloud-aio-storage", version = "9.6.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
 ]
 gs = [
+    { name = "aiohttp", version = "3.13.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "aiohttp", version = "3.14.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
     { name = "gcloud-aio-storage", version = "9.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
     { name = "gcloud-aio-storage", version = "9.6.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
 ]
@@ -5113,6 +5117,8 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "aiofiles", specifier = ">=23.0.0" },
+    { name = "aiohttp", marker = "extra == 'gcs'", specifier = ">=3.8" },
+    { name = "aiohttp", marker = "extra == 'gs'", specifier = ">=3.8" },
     { name = "cloudsh", marker = "extra == 'cloudsh'", specifier = ">=0.3" },
     { name = "gcloud-aio-storage", marker = "extra == 'gcs'", specifier = ">=8.0.0" },
     { name = "gcloud-aio-storage", marker = "extra == 'gs'", specifier = ">=8.0.0" },

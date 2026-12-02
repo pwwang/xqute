@@ -7,7 +7,7 @@ import shlex
 import signal
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, List, Type
+from typing import Any, Callable, List, Type
 
 from panpath import CloudPath
 from diot import Diot  # type: ignore
@@ -76,6 +76,8 @@ class Scheduler(ABC):
         "cwd",
         "timeout",
         "_post_init_called",
+        "_prefetched_job_states",
+        "_notify_wakeup",
     )
 
     # The name of the scheduler
@@ -115,6 +117,16 @@ class Scheduler(ABC):
 
         self.config = Diot(**kwargs)
         self._post_init_called = False
+        self._prefetched_job_states: dict[int, str] = {}
+        self._notify_wakeup: Callable[[], Any] | None = None
+
+    def _notify(self) -> None:
+        """Signal the owning event loop that job state may have changed."""
+        if self._notify_wakeup is not None:
+            self._notify_wakeup()
+
+    async def cleanup(self) -> None:
+        """Release scheduler resources at the end of a run."""
 
     async def post_init(self):
         """Post initialization for the scheduler
@@ -277,6 +289,7 @@ class Scheduler(ABC):
         if is_killed:
             logger.debug("/Job-%s Calling on_job_killed hook ...", job.index)
             await plugin.hooks.on_job_killed(self, job)
+            self._notify()
             return
 
         # Handle status-specific logic
@@ -297,6 +310,12 @@ class Scheduler(ABC):
             # Clean up jid file
             await job.jid_file.a_unlink(missing_ok=True)
 
+            if not (
+                job._error_retry
+                and job.trial_count < job._num_retries  # type: ignore
+            ):
+                self._notify()
+
             # Handle halt strategy
             if self.error_strategy == JobErrorStrategy.HALT:
                 logger.error(
@@ -313,6 +332,7 @@ class Scheduler(ABC):
 
             # Clean up jid file
             await job.jid_file.a_unlink(missing_ok=True)
+            self._notify()
 
         elif new_status == JobStatus.RUNNING:
             # Call started hook
@@ -398,7 +418,12 @@ class Scheduler(ABC):
             )
         )
 
-    async def _check_job_done(self, job: Job, polling_counter: int) -> bool | str:
+    async def _check_job_done(
+        self,
+        job: Job,
+        polling_counter: int,
+        status: int | None = None,
+    ) -> bool | str:
         """Check if a single job is done (lightweight check)
 
         This is optimized for the producer to check if new jobs can be submitted.
@@ -407,16 +432,19 @@ class Scheduler(ABC):
         Args:
             job: The job
             polling_counter: The polling counter for hook calls
+            status: Optional prefetched status; when provided, skips reading
+                the status file via job.get_status(refresh=True).
 
         Returns:
             True if the job is done, False if not.
             If the job failed, return the "failed".
         """
         prev_status = job._status
-        status = await job.get_status(refresh=True)
-        # Keep the previous status, which will be updated later
-        # So that later parts can know the previous status
-        job._status = prev_status
+        if status is None:
+            status = await job.get_status(refresh=True)
+            # Keep the previous status, which will be updated later
+            # So that later parts can know the previous status
+            job._status = prev_status
 
         # Status changed
         if status != prev_status:
@@ -526,6 +554,26 @@ class Scheduler(ABC):
 
         return True
 
+    async def prefetch_statuses(
+        self,
+        jobs: List[Job],
+        polling_counter: int = 0,
+    ) -> dict[int, int] | None:
+        """One coalesced pass for the whole sweep: {job.index: status},
+        or None to fall back.
+        """
+        return None
+
+    async def prefetch_job_states(
+        self,
+        jobs: List[Job],
+        polling_counter: int = 0,
+    ) -> dict[int, str] | None:
+        """One coalesced backend-liveness query: {job.index: backend state},
+        or None to fall back.
+        """
+        return None
+
     async def check_all_done(
         self,
         jobs: List[Job],
@@ -550,15 +598,30 @@ class Scheduler(ABC):
             polling_counter,
         )
 
-        for job in jobs:
-            # We don't use gather here, since we may break the loop early
-            job_done = await self._check_job_done(job, polling_counter)
-            if job_done == "failed":
-                ret = False
-                break
+        prefetched_statuses = await self.prefetch_statuses(jobs, polling_counter)
+        prefetched_states = await self.prefetch_job_states(jobs, polling_counter)
+        self._prefetched_job_states = prefetched_states or {}
+        try:
+            for job in jobs:
+                # We don't use gather here, since we may break the loop early
+                prefetched_status = (
+                    None
+                    if prefetched_statuses is None
+                    else prefetched_statuses.get(job.index)
+                )
+                job_done = await self._check_job_done(
+                    job,
+                    polling_counter,
+                    status=prefetched_status,
+                )
+                if job_done == "failed":
+                    ret = False
+                    break
 
-            if not job_done:
-                ret = False
+                if not job_done:
+                    ret = False
+        finally:
+            self._prefetched_job_states = {}
 
         return ret
 

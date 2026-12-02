@@ -1,12 +1,14 @@
 # pyright: reportAttributeAccessIssue=false
 import os
 import sys
+import time
 import asyncio
 import signal
 import pytest
 from panpath import PanPath
 from simplug import NoSuchPlugin
 from xqute import Xqute, plugin
+from xqute import xqute as xqute_mod
 from xqute.defaults import JobStatus
 from xqute.schedulers.local_scheduler import LocalScheduler
 from .conftest import BUCKET
@@ -285,3 +287,54 @@ async def test_put_job_with_envs(tmp_path):
 
     assert await job2.get_rc() == 0
     assert (await job2.stdout_file.a_read_text()).strip() == "456"
+
+
+async def test_poller_wakes_before_interval(tmp_path, monkeypatch):
+    monkeypatch.setattr(xqute_mod, "SLEEP_INTERVAL_POLLING_JOBS", 5.0)
+    xqute = Xqute("local", forks=1, workdir=tmp_path)
+    await xqute.feed(["sleep", "0.05"])
+
+    t0 = time.monotonic()
+    await xqute.run_until_complete()
+    elapsed = time.monotonic() - t0
+
+    assert elapsed < 1.0
+    assert xqute.jobs[0]._status == JobStatus.FINISHED
+
+
+async def test_poller_wakes_on_child_exit_after_submit_sleep(tmp_path, monkeypatch):
+    monkeypatch.setattr(xqute_mod, "SLEEP_INTERVAL_POLLING_JOBS", 5.0)
+    xqute = Xqute("local", forks=1, workdir=tmp_path)
+    await xqute.feed(["sleep", "0.25"])
+
+    t0 = time.monotonic()
+    await xqute.run_until_complete()
+    elapsed = time.monotonic() - t0
+
+    assert elapsed < 1.0
+    assert xqute.jobs[0]._status == JobStatus.FINISHED
+
+
+async def test_producer_wakes_on_freed_slot(tmp_path, monkeypatch):
+    monkeypatch.setattr(xqute_mod, "SLEEP_INTERVAL_PRODUCER_MAX_FORKS", 5.0)
+    xqute = Xqute("local", forks=1, workdir=tmp_path)
+    for _ in range(4):
+        await xqute.feed(["sleep", "0.05"])
+
+    t0 = time.monotonic()
+    await xqute.run_until_complete()
+    elapsed = time.monotonic() - t0
+
+    assert elapsed < 1.5
+    assert [job._status for job in xqute.jobs] == [JobStatus.FINISHED] * 4
+
+
+async def test_local_watchers_not_leaked(tmp_path):
+    xqute = Xqute("local", forks=2, workdir=tmp_path)
+    await xqute.feed(["sleep", "0.05"])
+    await xqute.feed(["sleep", "0.05"])
+    await xqute.run_until_complete()
+
+    assert xqute.scheduler._watchers == set()
+    assert xqute._wake is None
+    assert xqute.scheduler._notify_wakeup is None

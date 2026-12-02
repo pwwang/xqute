@@ -1,3 +1,4 @@
+import asyncio
 import os
 import json
 import stat
@@ -7,6 +8,7 @@ from panpath import PanPath
 from pathlib import Path
 from unittest.mock import patch
 
+from xqute.job import Job
 from xqute.schedulers.gbatch_scheduler import GbatchScheduler
 from xqute.defaults import JobStatus
 
@@ -1053,3 +1055,352 @@ async def test_submission_failure(workdir):
     assert await scheduler.job_is_running(job) is False
     assert await job.get_status(True) == JobStatus.FAILED
     assert "Failed to submit job" in await job.stderr_file.a_read_text()
+
+
+async def test_prefetch_statuses_reads_active_without_mutating(gcloud, workdir):
+    """prefetch_statuses returns active on-disk statuses and never mutates _status."""
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=gcloud,
+        workdir=workdir,
+    )
+    job0 = await scheduler.create_job(0, ["echo", "0"])
+    job1 = await scheduler.create_job(1, ["echo", "1"])
+    job2 = await scheduler.create_job(2, ["echo", "2"])
+    job3 = await scheduler.create_job(3, ["echo", "3"])
+
+    await job0.set_status(JobStatus.SUBMITTED)
+    await job0.status_file.a_write_text(str(JobStatus.RUNNING))
+
+    await job1.set_status(JobStatus.RUNNING)
+    await job1.status_file.a_write_text(str(JobStatus.FINISHED))
+
+    await job2.set_status(JobStatus.KILLING, flush=False)
+    # No status_file on disk for job2 -> should be omitted.
+
+    # job3 stays INIT (inactive) -> should be ignored even if a file exists.
+    await job3.status_file.a_write_text(str(JobStatus.FINISHED))
+
+    statuses = await scheduler.prefetch_statuses([job0, job1, job2, job3])
+
+    assert statuses == {0: JobStatus.RUNNING, 1: JobStatus.FINISHED}
+    assert job0._status == JobStatus.SUBMITTED
+    assert job1._status == JobStatus.RUNNING
+    assert job2._status == JobStatus.KILLING
+    assert job3._status == JobStatus.INIT
+
+
+async def test_prefetch_job_states_batches_submitted_sweep(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """One sweep over three SUBMITTED jobs issues 1 jobs list and 0 describe calls."""
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    monkeypatch.setenv(
+        "MOCK_GCLOUD_JOBS",
+        json.dumps(
+            {
+                "gbatch-aaa-0": "SCHEDULED",
+                "gbatch-aaa-1": "FAILED",
+                "gbatch-aaa-2": "CANCELLED",
+            }
+        ),
+    )
+
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=gcloud,
+        workdir=workdir,
+    )
+    jobs = []
+    for i in range(3):
+        job = await scheduler.create_job(i, ["echo", str(i)])
+        await job.set_jid(f"gbatch-aaa-{i}")
+        await job.set_status(JobStatus.SUBMITTED)
+        jobs.append(job)
+
+    done = await scheduler.check_all_done(jobs, polling_counter=0)
+
+    assert done is False
+    assert jobs[0]._status == JobStatus.SUBMITTED
+    assert jobs[1]._status == JobStatus.FAILED
+    assert jobs[2]._status == JobStatus.FAILED
+    assert scheduler._prefetched_job_states == {}
+
+    calls = log_file.read_text(encoding="utf-8").splitlines()
+    list_calls = [c for c in calls if c.startswith("batch jobs list")]
+    describe_calls = [c for c in calls if c.startswith("batch jobs describe")]
+    assert len(list_calls) == 1
+    assert len(describe_calls) == 0
+
+
+async def test_prefetch_job_states_missing_jid_falls_back_to_describe(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """A job whose jid is absent from jobs list falls back to describe."""
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    monkeypatch.setenv(
+        "MOCK_GCLOUD_JOBS",
+        json.dumps({"gbatch-bbb-0": "QUEUED"}),
+    )
+
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=gcloud,
+        workdir=workdir,
+    )
+    job0 = await scheduler.create_job(0, ["echo", "0"])
+    await job0.set_jid("gbatch-bbb-0")
+    await job0.set_status(JobStatus.SUBMITTED)
+
+    job1 = await scheduler.create_job(1, ["echo", "1"])
+    await job1.set_jid("gbatch-bbb-1")
+    await job1.set_status(JobStatus.SUBMITTED)
+
+    done = await scheduler.check_all_done([job0, job1], polling_counter=0)
+
+    assert done is False
+    calls = log_file.read_text(encoding="utf-8").splitlines()
+    list_calls = [c for c in calls if c.startswith("batch jobs list")]
+    describe_calls = [c for c in calls if c.startswith("batch jobs describe")]
+    assert len(list_calls) == 1
+    assert len(describe_calls) == 1
+    assert "gbatch-bbb-1" in describe_calls[0]
+
+
+async def test_prefetch_job_states_list_failure_falls_back_to_describe(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """When jobs list exits non-zero, prefetch returns None and describe runs."""
+    log_file = tmp_path / "gcloud.log"
+    fail_list_gcloud = tmp_path / "gcloud_fail_list"
+    fail_list_gcloud.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "batch" ] && [ "$2" = "jobs" ] && [ "$3" = "list" ]; then\n'
+        '  echo "$@" >> "$MOCK_GCLOUD_LOG"\n'
+        "  exit 1\n"
+        "fi\n"
+        f'exec "{gcloud}" "$@"\n',
+        encoding="utf-8",
+    )
+    fail_list_gcloud.chmod(fail_list_gcloud.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=str(fail_list_gcloud),
+        workdir=workdir,
+    )
+    job = await scheduler.create_job(0, ["echo", "0"])
+    await job.set_jid("gbatch-ccc-0")
+    await job.set_status(JobStatus.SUBMITTED)
+
+    states = await scheduler.prefetch_job_states([job])
+    assert states is None
+    first_calls = log_file.read_text(encoding="utf-8").splitlines()
+    assert len([c for c in first_calls if c.startswith("batch jobs list")]) == 1
+
+    log_file.write_text("", encoding="utf-8")
+    done = await scheduler.check_all_done([job], polling_counter=0)
+    assert done is False
+
+    calls = log_file.read_text(encoding="utf-8").splitlines()
+    list_calls = [c for c in calls if c.startswith("batch jobs list")]
+    describe_calls = [c for c in calls if c.startswith("batch jobs describe")]
+    assert len(list_calls) == 1
+    assert len(describe_calls) == 1
+    assert "gbatch-ccc-0" in describe_calls[0]
+
+
+async def test_prefetch_job_states_skips_subprocess_when_no_active_jobs(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """No subprocess is spawned when no jobs are in SUBMITTED/RUNNING/KILLING."""
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=gcloud,
+        workdir=workdir,
+    )
+    job = await scheduler.create_job(0, ["echo", "0"])
+    await job.set_status(JobStatus.FINISHED)
+
+    assert await scheduler.prefetch_job_states([job]) == {}
+    assert not log_file.exists()
+
+
+async def test_job_is_running_uses_prefetched_state_during_recheck(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """RUNNING job recheck consults prefetched states without calling describe."""
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    monkeypatch.setenv(
+        "MOCK_GCLOUD_JOBS",
+        json.dumps({"gbatch-ddd-0": "RUNNING", "gbatch-ddd-1": "FAILED"}),
+    )
+
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=gcloud,
+        workdir=workdir,
+        recheck_interval=1,
+    )
+    job0 = await scheduler.create_job(0, ["echo", "0"])
+    await job0.set_jid("gbatch-ddd-0")
+    await job0.set_status(JobStatus.RUNNING)
+
+    job1 = await scheduler.create_job(1, ["echo", "1"])
+    await job1.set_jid("gbatch-ddd-1")
+    await job1.set_status(JobStatus.RUNNING)
+
+    done = await scheduler.check_all_done([job0, job1], polling_counter=0)
+
+    assert done is False
+    assert job0._status == JobStatus.RUNNING
+    assert job1._status == JobStatus.FAILED
+    calls = log_file.read_text(encoding="utf-8").splitlines()
+    assert len([c for c in calls if c.startswith("batch jobs list")]) == 1
+    assert len([c for c in calls if c.startswith("batch jobs describe")]) == 0
+
+
+async def test_prefetch_job_states_steady_state_cadence(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """Over 61 sweeps (counters 1..61) with 3 RUNNING jobs and recheck_interval=60,
+    gcloud is invoked exactly once (a single jobs list) and never on non-recheck sweeps.
+    """
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    monkeypatch.setenv(
+        "MOCK_GCLOUD_JOBS",
+        json.dumps(
+            {
+                "gbatch-cad-0": "RUNNING",
+                "gbatch-cad-1": "RUNNING",
+                "gbatch-cad-2": "RUNNING",
+            }
+        ),
+    )
+
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=gcloud,
+        workdir=workdir,
+        recheck_interval=60,
+    )
+    jobs = []
+    for i in range(3):
+        job = await scheduler.create_job(i, ["echo", str(i)])
+        await job.set_jid(f"gbatch-cad-{i}")
+        await job.set_status(JobStatus.RUNNING)
+        jobs.append(job)
+
+    prev_count = 0
+    for counter in range(1, 62):
+        done = await scheduler.check_all_done(jobs, polling_counter=counter)
+        assert done is False
+        calls = (
+            log_file.read_text(encoding="utf-8").splitlines()
+            if log_file.exists()
+            else []
+        )
+        if (counter + 1) % 60 != 0:
+            assert len(calls) == prev_count, (
+                f"Unexpected gcloud call on non-recheck sweep {counter}: {calls}"
+            )
+        prev_count = len(calls)
+
+    calls = log_file.read_text(encoding="utf-8").splitlines()
+    assert len(calls) == 1
+    assert calls[0].startswith("batch jobs list")
+
+
+async def test_prefetch_job_states_resumed_job_uses_disk_jid(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """A resumed job (_jid=None, job.jid on disk) is included in the batched map
+    and causes zero describe calls on a recheck sweep.
+    """
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    monkeypatch.setenv(
+        "MOCK_GCLOUD_JOBS",
+        json.dumps({"gbatch-resumed-0": "RUNNING"}),
+    )
+
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=gcloud,
+        workdir=workdir,
+        recheck_interval=60,
+    )
+    job = await scheduler.create_job(0, ["echo", "0"])
+    await job.jid_file.a_write_text("gbatch-resumed-0\n")
+    job._jid = None
+    await job.set_status(JobStatus.RUNNING)
+
+    done = await scheduler.check_all_done([job], polling_counter=59)
+
+    assert done is False
+    assert job._status == JobStatus.RUNNING
+    assert job._jid is not None
+    calls = log_file.read_text(encoding="utf-8").splitlines()
+    list_calls = [c for c in calls if c.startswith("batch jobs list")]
+    describe_calls = [c for c in calls if c.startswith("batch jobs describe")]
+    assert len(list_calls) == 1
+    assert len(describe_calls) == 0
+
+
+async def test_prefetch_statuses_respects_concurrency_limit(
+    gcloud, workdir, monkeypatch
+):
+    """prefetch_statuses never has more than status_prefetch_concurrency reads
+    in flight at once.
+    """
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=gcloud,
+        workdir=workdir,
+    )
+    limit = scheduler.status_prefetch_concurrency
+    num_jobs = max(12, limit * 3)
+    jobs = []
+    for i in range(num_jobs):
+        job = await scheduler.create_job(i, ["echo", str(i)])
+        job._status = JobStatus.RUNNING
+        jobs.append(job)
+
+    in_flight = 0
+    max_in_flight = 0
+
+    async def tracked_read(self):
+        nonlocal in_flight, max_in_flight
+        in_flight += 1
+        max_in_flight = max(max_in_flight, in_flight)
+        try:
+            await asyncio.sleep(0.01)
+            return JobStatus.RUNNING
+        finally:
+            in_flight -= 1
+
+    monkeypatch.setattr(Job, "_read_status_file", tracked_read)
+
+    statuses = await scheduler.prefetch_statuses(jobs, polling_counter=0)
+
+    assert len(statuses) == num_jobs
+    assert max_in_flight <= limit
+    if limit > 1:
+        assert max_in_flight == limit
