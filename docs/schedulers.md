@@ -448,15 +448,15 @@ xqute = Xqute(
 
 The `api` option controls how `GbatchScheduler` talks to Google Cloud Batch:
 
-- `'auto'` (default): Uses the direct Google Cloud Batch v1 REST API and falls back to the `gcloud` CLI when `gcloud` is passed explicitly, when the `gcs` extra (`aiohttp` / `gcloud-aio-auth`) is not installed, or when the first REST call returns HTTP `401`/`403`.
-- `'rest'`: Always uses the direct v1 REST API and raises an `ImportError` if the `gcs` extra is missing.
-- `'cli'`: Always shells out to the `gcloud` CLI.
+- `'auto'` (default): Resolves the transport once at startup with one `jobs.get` probe (selecting `'cli'` directly when `gcloud` is passed explicitly or the `gcs` extra `aiohttp` / `gcloud-aio-auth` is not installed) and never changes afterwards.
+- `'rest'`: Pins the transport to the direct Google Cloud Batch v1 REST API and raises if the `gcs` extra is missing or ADC / the startup probe fails.
+- `'cli'`: Pins the transport to the `gcloud` CLI without constructing a REST client or running a probe.
 
 Passing an explicit `'gcloud': '/path/to/gcloud'` option implies `'cli'` unless `'api': 'rest'` is also specified.
 
 **Authentication differences:** CLI mode authenticates using the `gcloud` CLI's own active account and impersonation configuration (`gcloud config`), whereas REST mode uses Application Default Credentials (ADC — `GOOGLE_APPLICATION_CREDENTIALS`, `gcloud auth application-default login`, or GCE metadata). Because these two chains are independent, CLI and REST mode can resolve to different identities; running `gcloud auth login` alone does **not** configure ADC for REST mode.
 
-**IAM permissions:** Batched status polling calls `jobs.list` (requires `batch.jobs.list`), while per-job status checks call `jobs.get` (requires `batch.jobs.get`). If `jobs.list` is denied (e.g., HTTP `403`), xqute automatically falls back to per-job `jobs.get` calls.
+**IAM permissions:** Batched status polling calls `jobs.list` (requires `batch.jobs.list`), while per-job status checks call `jobs.get` (requires `batch.jobs.get`). If `jobs.list` is denied (e.g., HTTP `403`), xqute automatically falls back to per-job `jobs.get` calls on the same transport.
 
 ### Task Group Configuration
 

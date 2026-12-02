@@ -80,6 +80,7 @@ async def test_labels(workdir):
         project="test-project",
         location="us-central1",
         workdir=workdir,
+        api="cli",
         labels={"key1": "value1", "key2": "value2"},
         allocationPolicy={"serviceAccount": {"email": "test-account"}},
     )
@@ -98,6 +99,7 @@ async def test_config_shortcuts(workdir):
         project="test-project",
         location="us-central1",
         workdir=workdir,
+        api="cli",
         mount="gs://my-bucket:/mnt/my-bucket",
         service_account="test-account@example.com",
         network="default-network",
@@ -166,6 +168,7 @@ async def test_shortcuts_not_overwrite_config(workdir):
         project="test-project",
         location="us-central1",
         workdir=workdir,
+        api="cli",
         mount="gs://my-bucket:/mnt/my-bucket",
         service_account="test-account@example.com",
         network="default-network",
@@ -335,6 +338,7 @@ async def test_named_mount_handling_in_gbatch(workdir):
             project="test-project",
             location="us-central1",
             workdir=workdir,
+            api="cli",
             mount=[f"DIR={bucket_dir}", f"FILE={bucket_file}"],
         )
         await scheduler.post_init()
@@ -365,6 +369,7 @@ async def test_mount_as_cwd_no_workdir():
     scheduler = GbatchScheduler(
         project="test-project",
         location="us-central1",
+        api="cli",
         mount_as_cwd="gs://my-bucket",
     )
     await scheduler.post_init()
@@ -386,6 +391,7 @@ async def test_mount_as_cwd_with_workdir(workdir):
         project="test-project",
         location="us-central1",
         workdir=workdir,
+        api="cli",
         mount_as_cwd="gs://my-bucket",
     )
     await scheduler.post_init()
@@ -410,6 +416,7 @@ async def test_mount_as_cwd_with_mounted_workdir():
         project="test-project",
         location="us-central1",
         mounted_workdir="/mnt/disks/.mounted",
+        api="cli",
         mount_as_cwd="gs://my-bucket",
     )
     await scheduler.post_init()
@@ -438,6 +445,7 @@ async def test_using_cwd():
         mounted_workdir="/mnt/disks/workdir",
         mount="gs://my-bucket:/custom",
         cwd="/custom/cwd",
+        api="cli",
     )
     await scheduler.post_init()
     assert scheduler.cwd == "/custom/cwd"
@@ -514,6 +522,7 @@ async def test_gbatch_accepts_rw_modes_without_changing_mount_path(mode):
         location="us-central1",
         workdir="gs://bucket/wd",
         mount=f"gs://bucket/data:/mnt/data{mode}",
+        api="cli",
     )
     await scheduler.post_init()
     assert scheduler.config["taskGroups"][0]["taskSpec"]["volumes"][-1] == {
@@ -543,6 +552,7 @@ async def test_gbatch_accepts_named_rw_mode():
         location="us-central1",
         workdir="gs://bucket/wd",
         mount="DATA:rw=gs://bucket/data",
+        api="cli",
     )
     await scheduler.post_init()
     assert scheduler.config["taskGroups"][0]["taskSpec"]["volumes"][-1] == {
@@ -559,6 +569,7 @@ async def test_mount_aliases_add_gcs_volume(parameter):
         project="p",
         location="us-central1",
         workdir="gs://bucket/wd",
+        api="cli",
         **{parameter: mounts},
     )
     assert scheduler._kwargs["mount"] == mounts
@@ -580,6 +591,7 @@ async def test_post_init_is_idempotent(kwargs):
         project="p",
         location="us-central1",
         mount="gs://bucket/data:/mnt/data",
+        api="cli",
         taskGroups=[
             {
                 "taskSpec": {
@@ -647,6 +659,7 @@ async def test_job(workdir):
         location="us-central1",
         jobname_prefix="jobprefix",
         workdir=workdir,
+        api="cli",
         submission_batch=1,
     )
     assert scheduler.subm_batch == 1
@@ -667,6 +680,7 @@ async def test_sched_with_container(workdir):
         location="us-central1",
         jobname_prefix="jobprefix",
         workdir=workdir,
+        api="cli",
         taskGroups=[
             {"taskSpec": {"runnables": [{"container": {"image_uri": "ubuntu"}}]}}
         ],
@@ -687,6 +701,7 @@ async def test_sched_with_container_entrypoint(workdir):
         location="us-central1",
         jobname_prefix="jobprefix",
         workdir=workdir,
+        api="cli",
         taskGroups=[
             {
                 "taskSpec": {
@@ -722,6 +737,7 @@ async def test_sched_with_container_command_template(workdir):
         location="us-central1",
         jobname_prefix="jobprefix",
         workdir=workdir,
+        api="cli",
         taskGroups=[
             {
                 "taskSpec": {
@@ -758,6 +774,7 @@ async def test_sched_with_script_runnable(workdir):
         location="us-central1",
         jobname_prefix="jobprefix",
         workdir=workdir,
+        api="cli",
     )
     job = await scheduler.create_job(0, ["echo", "1"])
     conf_file = await scheduler.job_config_file(job)
@@ -777,6 +794,7 @@ async def test_sched_with_script_commands(workdir):
         location="us-central1",
         jobname_prefix="jobprefix",
         workdir=workdir,
+        api="cli",
         commands=["-c", "echo starting"],
     )
     job = await scheduler.create_job(0, ["echo", "1"])
@@ -798,6 +816,7 @@ async def test_sched_with_script_commands_template(workdir):
         location="us-central1",
         jobname_prefix="jobprefix",
         workdir=workdir,
+        api="cli",
         commands=["{lang}", "-u {script}"],
     )
     job = await scheduler.create_job(0, ["echo", "1"])
@@ -822,6 +841,7 @@ async def test_additional_runnables_basic(workdir):
         location="us-central1",
         jobname_prefix="jobprefix",
         workdir=workdir,
+        api="cli",
         runnables=runnables,
     )
     job = await scheduler.create_job(0, ["echo", "1"])
@@ -850,6 +870,7 @@ async def test_additional_runnables_with_ordering(workdir):
         location="us-central1",
         jobname_prefix="jobprefix",
         workdir=workdir,
+        api="cli",
         runnables=runnables,
     )
     job = await scheduler.create_job(0, ["echo", "1"])
@@ -882,6 +903,7 @@ async def test_additional_runnables_with_container(workdir):
         location="us-central1",
         jobname_prefix="jobprefix",
         workdir=workdir,
+        api="cli",
         image_uri="ubuntu",
         entrypoint="/bin/bash",
         commands=["-c"],
@@ -926,6 +948,7 @@ async def test_additional_runnables_complex_ordering(workdir):
         location="us-central1",
         jobname_prefix="jobprefix",
         workdir=workdir,
+        api="cli",
         runnables=runnables,
     )
     job = await scheduler.create_job(0, ["echo", "1"])
@@ -961,6 +984,7 @@ async def test_additional_runnables_no_order_key(workdir):
         location="us-central1",
         jobname_prefix="jobprefix",
         workdir=workdir,
+        api="cli",
         runnables=runnables,
     )
     job = await scheduler.create_job(0, ["echo", "1"])
@@ -986,6 +1010,7 @@ async def test_existing_runnable_with_additional(workdir):
         location="us-central1",
         jobname_prefix="jobprefix",
         workdir=workdir,
+        api="cli",
         taskGroups=[
             {
                 "taskSpec": {
