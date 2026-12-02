@@ -218,10 +218,13 @@ class BatchCliClient(BatchTransport):
     async def delete_job(self, jid: str) -> None:
         """Delete a job via ``gcloud batch jobs delete``.
 
+        Deleting a job that does not exist is treated as success, matching
+        :meth:`BatchApiClient.delete_job`'s ``allow_404`` semantics.
+
         Args:
             jid: Job ID.
         """
-        await self._run(
+        returncode, stdout, stderr = await self._run(
             [
                 "batch",
                 "jobs",
@@ -232,8 +235,14 @@ class BatchCliClient(BatchTransport):
                 "--location",
                 self.location,
             ],
-            check=True,
+            check=False,
         )
+        if returncode == 0:
+            return
+        text = f"{stderr}\n{stdout}".lower()
+        if "not_found" in text or "not found" in text or "does not exist" in text:
+            return
+        raise BatchCliError(returncode, stderr if stderr.strip() else stdout)
 
     async def close(self) -> None:
         """No-op; the CLI client holds no persistent resources."""

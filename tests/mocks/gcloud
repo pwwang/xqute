@@ -12,15 +12,27 @@ def log_invocation():
             fh.write(" ".join(sys.argv[1:]) + "\n")
 
 
-def maybe_fail(action):
-    failed = {
+def failed_actions():
+    return {
         part.strip()
         for part in os.environ.get("MOCK_GCLOUD_FAIL", "").split(",")
         if part.strip()
     }
-    if action in failed:
+
+
+def maybe_fail(action):
+    if action in failed_actions():
         print(f"mock gcloud {action} failed", file=sys.stderr)
         sys.exit(2)
+
+
+def maybe_fail_not_found(action):
+    if f"{action}-not-found" in failed_actions():
+        print(
+            f"ERROR: (gcloud.batch.jobs.{action}) NOT_FOUND: job not found",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 
 def submit_job():
@@ -46,6 +58,7 @@ def cancel_job():
 
 
 def delete_job():
+    maybe_fail_not_found("delete")
     maybe_fail("delete")
     print("DELETING JOB")
     sys.exit(0)

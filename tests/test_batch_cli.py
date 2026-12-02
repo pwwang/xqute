@@ -262,6 +262,68 @@ async def test_delete_failure_raises_batch_cli_error(gcloud, monkeypatch):
     assert "mock gcloud delete failed" in exc_info.value.stderr
 
 
+async def test_delete_absent_job_is_success(gcloud, monkeypatch):
+    """A NOT_FOUND delete means the job is already absent, so it succeeds."""
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "delete-not-found")
+    client = BatchCliClient(gcloud, PROJECT, LOCATION)
+    await client.delete_job("job-absent-0")
+
+
+async def test_delete_permission_denied_raises_batch_cli_error(tmp_path):
+    """A delete failing for a reason other than absence still raises."""
+    denied_gcloud = _make_script(
+        tmp_path,
+        "gcloud_delete_denied",
+        "import sys\n"
+        "print(\n"
+        "    'ERROR: (gcloud.batch.jobs.delete) PERMISSION_DENIED: "
+        "caller does not have permission',\n"
+        "    file=sys.stderr,\n"
+        ")\n"
+        "sys.exit(1)\n",
+    )
+    client = BatchCliClient(denied_gcloud, PROJECT, LOCATION)
+    with pytest.raises(BatchCliError) as exc_info:
+        await client.delete_job("job-denied-0")
+    assert exc_info.value.returncode == 1
+    assert "PERMISSION_DENIED" in exc_info.value.stderr
+
+
+async def test_scheduler_delete_absent_job_is_success(
+    gcloud, workdir, monkeypatch
+):
+    """A pre-submit delete of an absent job must not abort the scheduler."""
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "delete-not-found")
+    scheduler = GbatchScheduler(
+        project=PROJECT,
+        location=LOCATION,
+        gcloud=gcloud,
+        workdir=workdir,
+        api="cli",
+    )
+    job = await scheduler.create_job(0, ["echo", "0"])
+    # describe() reports no state for this jid, so the delete targets a job
+    # that does not exist yet.
+    await job.set_jid("absent")
+    await scheduler._delete_job(job)
+
+
+async def test_submit_with_absent_delete_succeeds(
+    gcloud, workdir, monkeypatch
+):
+    """submit_job completes when the pre-submit delete hits NOT_FOUND."""
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "delete-not-found")
+    scheduler = GbatchScheduler(
+        project=PROJECT,
+        location=LOCATION,
+        gcloud=gcloud,
+        workdir=workdir,
+        api="cli",
+    )
+    job = await scheduler.create_job(0, ["echo", "0"])
+    assert (await scheduler.submit_job(job)).startswith("gbatch-")
+
+
 async def test_list_failure_raises_batch_cli_error(gcloud, monkeypatch):
     """MOCK_GCLOUD_FAIL=list makes list_job_states raise BatchCliError."""
     monkeypatch.setenv("MOCK_GCLOUD_FAIL", "list")
