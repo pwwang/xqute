@@ -138,6 +138,24 @@ class Job:
         self._jid = uniqid
         await self.jid_file.a_write_text(str(uniqid))
 
+    async def _read_status_file(self) -> int | None:
+        """Read the status file without changing self._status.
+
+        Returns:
+            The status int, or None if absent or unreadable.
+        """
+        if not await self.status_file.a_is_file():
+            return None
+        try:
+            status_text = await self.status_file.a_read_text()
+            return int(status_text)
+        except (
+            FileNotFoundError,
+            ValueError,
+            TypeError,
+        ):  # pragma: no cover
+            return None
+
     async def get_status(self, refresh: bool = False) -> int:
         """Query the status of the job
 
@@ -161,16 +179,10 @@ class Job:
             JobStatus.SUBMITTED,
             JobStatus.RUNNING,
             JobStatus.KILLING,
-        ) and await self.status_file.a_is_file():
-            try:
-                status_text = await self.status_file.a_read_text()
-                self._status = int(status_text)
-            except (
-                FileNotFoundError,
-                ValueError,
-                TypeError,
-            ):  # pragma: no cover
-                pass
+        ):
+            status = await self._read_status_file()
+            if status is not None:
+                self._status = status
 
         # Don't log here - let scheduler handle transition logging
         return self._status

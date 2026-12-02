@@ -16,6 +16,7 @@ from ..scheduler import Scheduler
 from ..defaults import (
     DEFAULT_WORKDIR_NAME,
     JOBCMD_WRAPPER_LANG,
+    JobStatus,
     SLEEP_INTERVAL_GBATCH_STATUS_CHECK,
 )
 from ..utils import logger, sanitize_mounts
@@ -97,6 +98,7 @@ class GbatchScheduler(Scheduler):
 
     name = "gbatch"
     DEFAULT_MOUNTED_ROOT = "/mnt/disks"
+    status_prefetch_concurrency = 16
 
     __slots__ = Scheduler.__slots__ + (
         "gcloud",
@@ -645,12 +647,106 @@ class GbatchScheduler(Scheduler):
         match = re.search(r"state: (.+)", stdout)
         return match.group(1) if match else "UNKNOWN"
 
-    async def job_fails_before_running(self, job: Job) -> bool:  # pragma: no cover
-        status = await self._get_job_status(job)
+    async def prefetch_statuses(self, jobs: list[Job]) -> dict[int, int] | None:
+        """Read status files concurrently for active jobs without mutating them."""
+        active = [
+            job
+            for job in jobs
+            if job._status
+            in (JobStatus.SUBMITTED, JobStatus.RUNNING, JobStatus.KILLING)
+        ]
+        if not active:
+            return {}
+
+        sem = asyncio.Semaphore(self.status_prefetch_concurrency)
+
+        async def _read_one(job: Job) -> tuple[int, int | None]:
+            async with sem:
+                return job.index, await job._read_status_file()
+
+        pairs = await asyncio.gather(*(_read_one(job) for job in active))
+        return {idx: st for idx, st in pairs if st is not None}
+
+    async def prefetch_job_states(self, jobs: list[Job]) -> dict[int, str] | None:
+        """Query Google Cloud Batch once for all active jobs' backend states."""
+        active = [
+            job
+            for job in jobs
+            if job._status
+            in (JobStatus.SUBMITTED, JobStatus.RUNNING, JobStatus.KILLING)
+        ]
+        if not active:
+            return {}
+
+        command = [
+            self.gcloud,
+            "batch",
+            "jobs",
+            "list",
+            "--project",
+            self.project,
+            "--location",
+            self.location,
+            "--filter",
+            "labels.xqute=true",
+            "--format=json",
+        ]
+
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *command,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except Exception:
+            return None
+
+        stdout, _ = await proc.communicate()
+        if proc.returncode != 0:
+            return None
+
+        try:
+            items = json.loads(stdout.decode())
+        except Exception:
+            return None
+
+        if not isinstance(items, list):
+            return None
+
+        by_jid: dict[str, str] = {}
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("name")
+            status = item.get("status")
+            state = status.get("state") if isinstance(status, dict) else None
+            if (
+                isinstance(name, str)
+                and "/jobs/" in name
+                and isinstance(state, str)
+            ):
+                jid = name.rsplit("/jobs/", 1)[-1]
+                if jid:
+                    by_jid[jid] = state
+
+        result: dict[int, str] = {}
+        for job in active:
+            if job._jid is not None:
+                jid_str = str(job._jid)
+                if jid_str in by_jid:
+                    result[job.index] = by_jid[jid_str]
+        return result
+
+    async def job_fails_before_running(self, job: Job) -> bool:
+        status = self._prefetched_job_states.get(job.index)
+        if status is None:
+            status = await self._get_job_status(job)
         return status in ("FAILED", "DELETION_IN_PROGRESS", "CANCELLED")
 
     async def job_is_running(self, job: Job) -> bool:
-        status = await self._get_job_status(job)
+        status = self._prefetched_job_states.get(job.index)
+        if status is None:
+            status = await self._get_job_status(job)
         return status in ("RUNNING", "QUEUED", "SCHEDULED")
 
     def jobcmd_init(self, job) -> str:

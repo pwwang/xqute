@@ -76,6 +76,7 @@ class Scheduler(ABC):
         "cwd",
         "timeout",
         "_post_init_called",
+        "_prefetched_job_states",
     )
 
     # The name of the scheduler
@@ -115,6 +116,7 @@ class Scheduler(ABC):
 
         self.config = Diot(**kwargs)
         self._post_init_called = False
+        self._prefetched_job_states: dict[int, str] = {}
 
     async def post_init(self):
         """Post initialization for the scheduler
@@ -398,7 +400,12 @@ class Scheduler(ABC):
             )
         )
 
-    async def _check_job_done(self, job: Job, polling_counter: int) -> bool | str:
+    async def _check_job_done(
+        self,
+        job: Job,
+        polling_counter: int,
+        status: int | None = None,
+    ) -> bool | str:
         """Check if a single job is done (lightweight check)
 
         This is optimized for the producer to check if new jobs can be submitted.
@@ -407,16 +414,19 @@ class Scheduler(ABC):
         Args:
             job: The job
             polling_counter: The polling counter for hook calls
+            status: Optional prefetched status; when provided, skips reading
+                the status file via job.get_status(refresh=True).
 
         Returns:
             True if the job is done, False if not.
             If the job failed, return the "failed".
         """
         prev_status = job._status
-        status = await job.get_status(refresh=True)
-        # Keep the previous status, which will be updated later
-        # So that later parts can know the previous status
-        job._status = prev_status
+        if status is None:
+            status = await job.get_status(refresh=True)
+            # Keep the previous status, which will be updated later
+            # So that later parts can know the previous status
+            job._status = prev_status
 
         # Status changed
         if status != prev_status:
@@ -526,6 +536,18 @@ class Scheduler(ABC):
 
         return True
 
+    async def prefetch_statuses(self, jobs: List[Job]) -> dict[int, int] | None:
+        """One coalesced pass for the whole sweep: {job.index: status},
+        or None to fall back.
+        """
+        return None
+
+    async def prefetch_job_states(self, jobs: List[Job]) -> dict[int, str] | None:
+        """One coalesced backend-liveness query: {job.index: backend state},
+        or None to fall back.
+        """
+        return None
+
     async def check_all_done(
         self,
         jobs: List[Job],
@@ -550,15 +572,30 @@ class Scheduler(ABC):
             polling_counter,
         )
 
-        for job in jobs:
-            # We don't use gather here, since we may break the loop early
-            job_done = await self._check_job_done(job, polling_counter)
-            if job_done == "failed":
-                ret = False
-                break
+        prefetched_statuses = await self.prefetch_statuses(jobs)
+        prefetched_states = await self.prefetch_job_states(jobs)
+        self._prefetched_job_states = prefetched_states or {}
+        try:
+            for job in jobs:
+                # We don't use gather here, since we may break the loop early
+                prefetched_status = (
+                    None
+                    if prefetched_statuses is None
+                    else prefetched_statuses.get(job.index)
+                )
+                job_done = await self._check_job_done(
+                    job,
+                    polling_counter,
+                    status=prefetched_status,
+                )
+                if job_done == "failed":
+                    ret = False
+                    break
 
-            if not job_done:
-                ret = False
+                if not job_done:
+                    ret = False
+        finally:
+            self._prefetched_job_states = {}
 
         return ret
 
