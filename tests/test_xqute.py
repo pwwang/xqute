@@ -290,7 +290,8 @@ async def test_put_job_with_envs(tmp_path):
 
 
 async def test_poller_wakes_before_interval(tmp_path, monkeypatch):
-    monkeypatch.setattr(xqute_mod, "SLEEP_INTERVAL_POLLING_JOBS", 5.0)
+    poll_interval = 5.0
+    monkeypatch.setattr(xqute_mod, "SLEEP_INTERVAL_POLLING_JOBS", poll_interval)
     xqute = Xqute("local", forks=1, workdir=tmp_path)
     await xqute.feed(["sleep", "0.05"])
 
@@ -298,12 +299,16 @@ async def test_poller_wakes_before_interval(tmp_path, monkeypatch):
     await xqute.run_until_complete()
     elapsed = time.monotonic() - t0
 
-    assert elapsed < 1.0
+    # If the poller slept out the patched interval instead of waking on child
+    # exit, elapsed would be at least poll_interval. Half the interval leaves
+    # headroom for a loaded CI runner while still proving early wakeup.
+    assert elapsed < poll_interval / 2
     assert xqute.jobs[0]._status == JobStatus.FINISHED
 
 
 async def test_poller_wakes_on_child_exit_after_submit_sleep(tmp_path, monkeypatch):
-    monkeypatch.setattr(xqute_mod, "SLEEP_INTERVAL_POLLING_JOBS", 5.0)
+    poll_interval = 5.0
+    monkeypatch.setattr(xqute_mod, "SLEEP_INTERVAL_POLLING_JOBS", poll_interval)
     xqute = Xqute("local", forks=1, workdir=tmp_path)
     await xqute.feed(["sleep", "0.25"])
 
@@ -311,12 +316,18 @@ async def test_poller_wakes_on_child_exit_after_submit_sleep(tmp_path, monkeypat
     await xqute.run_until_complete()
     elapsed = time.monotonic() - t0
 
-    assert elapsed < 1.0
+    # Had the poller missed the child-exit wakeup and slept for the patched
+    # interval, elapsed would be at least poll_interval. Half the interval
+    # tolerates runner jitter while still proving early wakeup.
+    assert elapsed < poll_interval / 2
     assert xqute.jobs[0]._status == JobStatus.FINISHED
 
 
 async def test_producer_wakes_on_freed_slot(tmp_path, monkeypatch):
-    monkeypatch.setattr(xqute_mod, "SLEEP_INTERVAL_PRODUCER_MAX_FORKS", 5.0)
+    producer_interval = 5.0
+    monkeypatch.setattr(
+        xqute_mod, "SLEEP_INTERVAL_PRODUCER_MAX_FORKS", producer_interval
+    )
     xqute = Xqute("local", forks=1, workdir=tmp_path)
     for _ in range(4):
         await xqute.feed(["sleep", "0.05"])
@@ -325,8 +336,30 @@ async def test_producer_wakes_on_freed_slot(tmp_path, monkeypatch):
     await xqute.run_until_complete()
     elapsed = time.monotonic() - t0
 
-    assert elapsed < 1.5
+    # With forks=1 and 4 jobs, sleeping the producer interval even once would
+    # take at least producer_interval. Half the interval leaves headroom for a
+    # loaded CI runner while still proving the producer woke on freed slots.
+    assert elapsed < producer_interval / 2
     assert [job._status for job in xqute.jobs] == [JobStatus.FINISHED] * 4
+
+
+async def test_submitted_transition_does_not_rewrite_wrapped_script(
+    tmp_path, monkeypatch
+):
+    """transition_job_status(SUBMITTED) must not rewrite a live wrapped script."""
+    from xqute.schedulers.local_scheduler import LocalScheduler
+
+    scheduler = LocalScheduler(workdir=tmp_path)
+    job = await scheduler.create_job(0, ["true"])
+    script_path = await scheduler.wrapped_job_script(job)
+    await job.set_jid("12345")
+
+    async def forbid_rewrite(_self, _job):
+        raise AssertionError("wrapped_job_script must not be called on SUBMITTED")
+
+    monkeypatch.setattr(LocalScheduler, "wrapped_job_script", forbid_rewrite)
+    await scheduler.transition_job_status(job, JobStatus.SUBMITTED)
+    assert scheduler.wrapped_job_script_path(job) == script_path
 
 
 async def test_local_watchers_not_leaked(tmp_path):

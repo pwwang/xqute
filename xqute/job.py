@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import os
 import shlex
+import tempfile
 from typing import Any, Tuple
+
+from panpath import LocalPath
 
 from .defaults import JobStatus
 from .utils import logger, CommandType
@@ -186,6 +191,59 @@ class Job:
         # Don't log here - let scheduler handle transition logging
         return self._status
 
+    async def _flush_status_file(self, stat: int) -> None:
+        """Flush status to disk without downgrading a newer wrapper status."""
+        if isinstance(self.status_file, LocalPath):
+            path = os.fspath(self.status_file)
+
+            def _write_local() -> None:
+                # Publish atomically via a temp file + hard-link so a late
+                # SUBMITTED write cannot clobber a RUNNING/FINISHED status
+                # created concurrently by the wrapper script (no TOCTOU or
+                # 0-byte truncation window).
+                fd, tmp_path = tempfile.mkstemp(
+                    prefix=".job.status.",
+                    dir=os.path.dirname(path) or ".",
+                )
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                        fh.write(str(stat))
+                    try:
+                        os.link(tmp_path, path)
+                        return
+                    except FileExistsError:
+                        pass
+                    except OSError:  # pragma: no cover
+                        # Filesystem without hard-link support: fall through
+                        # to the read-then-replace check below.
+                        pass
+
+                    try:
+                        with open(path, "r", encoding="utf-8") as fh:
+                            on_disk: int | None = int(fh.read())
+                    except Exception:
+                        on_disk = None
+                    if on_disk is None or stat >= on_disk:
+                        os.replace(tmp_path, path)
+                        tmp_path = ""
+                finally:
+                    if tmp_path:
+                        try:
+                            os.unlink(tmp_path)
+                        except FileNotFoundError:  # pragma: no cover
+                            pass
+
+            await asyncio.to_thread(_write_local)
+            return
+
+        try:
+            on_disk = int(await self.status_file.a_read_text())
+        except Exception:
+            # Missing or unreadable/corrupt file: no constraint.
+            on_disk = None
+        if on_disk is None or stat >= on_disk:
+            await self.status_file.a_write_text(str(stat))
+
     async def set_status(self, stat: int, flush: bool = True) -> None:
         """Set the status manually
 
@@ -212,13 +270,7 @@ class Job:
                 # Statuses are ordered such that a write may only move the file
                 # forward. FAILED (7) still outranks FINISHED (6), so a real
                 # failure can overwrite a success.
-                try:
-                    on_disk = int(await self.status_file.a_read_text())
-                except Exception:
-                    # Missing or unreadable/corrupt file: no constraint.
-                    on_disk = None
-                if on_disk is None or stat >= on_disk:
-                    await self.status_file.a_write_text(str(stat))
+                await self._flush_status_file(stat)
 
     async def get_rc(self) -> int:
         """The return code of the job"""

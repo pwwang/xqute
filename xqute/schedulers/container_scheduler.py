@@ -240,8 +240,8 @@ class ContainerScheduler(LocalScheduler):
         if workdir_mount_needed:
             self.volumes.append(f"{self.workdir}:{self.workdir.mounted}")
 
-    async def wrapped_job_script(self, job: Job) -> SpecPath:
-        """Get the wrapped job script
+    def wrapped_job_script_path(self, job: Job) -> SpecPath:
+        """Return the path of the wrapped job script without writing it.
 
         Args:
             job: The job
@@ -249,8 +249,18 @@ class ContainerScheduler(LocalScheduler):
         Returns:
             The path of the wrapped job script
         """
-        base = f"job.wrapped.{self.name}-{self._container_type}"
-        wrapt_script = job.metadir / base
+        return job.metadir / f"job.wrapped.{self.name}-{self._container_type}"
+
+    async def wrapped_job_script(self, job: Job) -> SpecPath:
+        """Write and return the wrapped job script
+
+        Args:
+            job: The job
+
+        Returns:
+            The path of the wrapped job script
+        """
+        wrapt_script = self.wrapped_job_script_path(job)
         await wrapt_script.a_write_text(self.wrap_job_script(job))
 
         return wrapt_script

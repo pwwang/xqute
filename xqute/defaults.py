@@ -215,7 +215,8 @@ def get_jobcmd_wrapper_init(local: bool, timeout: int) -> str:
                     echo -e "\\n" >> "$file"
                     echo "$content" >> "$file"
                 else
-                    echo "$content" > "$file"
+                    local tmp="${{file}}.tmp.$$"
+                    echo "$content" > "$tmp" && mv -f "$tmp" "$file"
                 fi
             }}
 
