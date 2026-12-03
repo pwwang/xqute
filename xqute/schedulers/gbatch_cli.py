@@ -194,14 +194,13 @@ class GBatchCliClient(GBatchTransport):
         return by_jid
 
     async def cancel_job(self, jid: str) -> None:
-        """Cancel a running or queued job via ``gcloud alpha batch jobs cancel``.
+        """Cancel a running or queued job via ``gcloud batch jobs cancel``.
 
         Args:
             jid: Job ID.
         """
         await self._run(
             [
-                "alpha",
                 "batch",
                 "jobs",
                 "cancel",

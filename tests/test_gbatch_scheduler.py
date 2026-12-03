@@ -1501,7 +1501,7 @@ def _failing_cancel_gcloud(gcloud, tmp_path):
     wrapper = tmp_path / "gcloud_fail_cancel"
     wrapper.write_text(
         "#!/bin/sh\n"
-        'if [ "$1" = "alpha" ] && [ "$3" = "jobs" ] && [ "$4" = "cancel" ]; then\n'
+        'if [ "$1" = "batch" ] && [ "$2" = "jobs" ] && [ "$3" = "cancel" ]; then\n'
         '  echo "$@" >> "$MOCK_GCLOUD_LOG"\n'
         "  exit 1\n"
         "fi\n"
@@ -1533,7 +1533,7 @@ async def test_kill_job_skips_cancel_for_terminal_state(
     await scheduler.kill_job(job)
 
     calls = log_file.read_text(encoding="utf-8").splitlines()
-    assert not any(c.startswith("alpha batch jobs cancel") for c in calls)
+    assert not any(c.startswith("batch jobs cancel") for c in calls)
 
 
 async def test_kill_running_jobs_continues_after_one_failure(workdir, monkeypatch):

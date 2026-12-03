@@ -96,7 +96,6 @@ async def test_cli_argv_shapes_and_close(gcloud, tmp_path, monkeypatch):
         "--format=json",
     ]
     assert calls[3].split() == [
-        "alpha",
         "batch",
         "jobs",
         "cancel",
@@ -116,6 +115,34 @@ async def test_cli_argv_shapes_and_close(gcloud, tmp_path, monkeypatch):
         PROJECT,
         "--location",
         LOCATION,
+    ]
+
+
+async def test_cancel_job_uses_ga_command_argv(tmp_path):
+    """cancel_job invokes the GA ``gcloud batch jobs cancel`` argv (no alpha)."""
+    argv_file = tmp_path / "cancel_argv.json"
+    fake_gcloud = _make_script(
+        tmp_path,
+        "fake_gcloud_cancel",
+        "import json, pathlib, sys\n"
+        f"pathlib.Path({str(argv_file)!r}).write_text(\n"
+        "    json.dumps(sys.argv[1:]), encoding='utf-8'\n"
+        ")\n",
+    )
+    client = GBatchCliClient(fake_gcloud, PROJECT, LOCATION)
+    await client.cancel_job("job-ga-0")
+
+    argv = json.loads(argv_file.read_text(encoding="utf-8"))
+    assert argv == [
+        "batch",
+        "jobs",
+        "cancel",
+        "job-ga-0",
+        "--project",
+        PROJECT,
+        "--location",
+        LOCATION,
+        "--quiet",
     ]
 
 
