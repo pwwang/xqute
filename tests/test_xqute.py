@@ -347,7 +347,6 @@ async def test_submitted_transition_does_not_rewrite_wrapped_script(
     tmp_path, monkeypatch
 ):
     """transition_job_status(SUBMITTED) must not rewrite a live wrapped script."""
-    from xqute.schedulers.local_scheduler import LocalScheduler
 
     scheduler = LocalScheduler(workdir=tmp_path)
     job = await scheduler.create_job(0, ["true"])
