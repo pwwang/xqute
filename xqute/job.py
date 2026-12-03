@@ -15,6 +15,30 @@ from .utils import logger, CommandType
 from .path import SpecPath
 
 
+def _publish_status(path: str, stat: int) -> None:
+    """Atomically write `stat` to `path` unless a newer status is already on disk."""
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            on_disk: int | None = int(fh.read())
+    except (OSError, ValueError):
+        on_disk = None
+    if on_disk is not None and stat < on_disk:
+        return
+
+    fd, tmp = tempfile.mkstemp(prefix=".job.status.", dir=os.path.dirname(path) or ".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(str(stat))
+        os.replace(tmp, path)
+        tmp = ""
+    finally:
+        if tmp:  # pragma: no cover
+            try:
+                os.unlink(tmp)
+            except FileNotFoundError:
+                pass
+
+
 class Job:
     """The class for job
 
@@ -194,50 +218,11 @@ class Job:
     async def _flush_status_file(self, stat: int) -> None:
         """Flush status to disk without downgrading a newer wrapper status."""
         if isinstance(self.status_file, LocalPath):
-            path = os.fspath(self.status_file)
-
-            def _write_local() -> None:
-                # Publish atomically via a temp file + hard-link so a late
-                # SUBMITTED write cannot clobber a RUNNING/FINISHED status
-                # created concurrently by the wrapper script (no TOCTOU or
-                # 0-byte truncation window).
-                fd, tmp_path = tempfile.mkstemp(
-                    prefix=".job.status.",
-                    dir=os.path.dirname(path) or ".",
-                )
-                try:
-                    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                        fh.write(str(stat))
-                    try:
-                        os.link(tmp_path, path)
-                        return
-                    except FileExistsError:
-                        pass
-                    except OSError:  # pragma: no cover
-                        # Filesystem without hard-link support: fall through
-                        # to the read-then-replace check below.
-                        pass
-
-                    try:
-                        with open(path, "r", encoding="utf-8") as fh:
-                            on_disk: int | None = int(fh.read())
-                    except Exception:
-                        on_disk = None
-                    if on_disk is None or stat >= on_disk:
-                        os.replace(tmp_path, path)
-                        tmp_path = ""
-                finally:
-                    if tmp_path:
-                        try:
-                            os.unlink(tmp_path)
-                        except FileNotFoundError:  # pragma: no cover
-                            pass
-
-            await asyncio.to_thread(_write_local)
+            await asyncio.to_thread(_publish_status, os.fspath(self.status_file), stat)
             return
 
         try:
-            on_disk = int(await self.status_file.a_read_text())
+            on_disk: int | None = int(await self.status_file.a_read_text())
         except Exception:
             # Missing or unreadable/corrupt file: no constraint.
             on_disk = None

@@ -371,3 +371,65 @@ async def test_local_watchers_not_leaked(tmp_path):
     assert xqute.scheduler._watchers == set()
     assert xqute._wake is None
     assert xqute.scheduler._notify_wakeup is None
+
+
+async def test_status_flush_higher_overwrites_lower(tmp_path):
+    """A higher status overwrites a lower status already on disk."""
+    scheduler = LocalScheduler(workdir=tmp_path)
+    job = await scheduler.create_job(0, ["true"])
+    await job.status_file.a_write_text(str(JobStatus.QUEUED))
+
+    await job.set_status(JobStatus.SUBMITTED)
+
+    assert await job.status_file.a_read_text() == str(JobStatus.SUBMITTED)
+
+
+async def test_status_flush_lower_does_not_overwrite_higher(tmp_path):
+    """A lower status must not downgrade a higher status on disk."""
+    scheduler = LocalScheduler(workdir=tmp_path)
+    job = await scheduler.create_job(0, ["true"])
+    await job.status_file.a_write_text(str(JobStatus.FINISHED))
+
+    await job.set_status(JobStatus.SUBMITTED)
+
+    assert await job.status_file.a_read_text() == str(JobStatus.FINISHED)
+
+
+async def test_status_flush_creates_missing_file(tmp_path):
+    """Flushing status creates job.status when it does not yet exist."""
+    scheduler = LocalScheduler(workdir=tmp_path)
+    job = await scheduler.create_job(0, ["true"])
+    assert not await job.status_file.a_exists()
+
+    await job.set_status(JobStatus.QUEUED)
+
+    assert await job.status_file.a_exists()
+    assert await job.status_file.a_read_text() == str(JobStatus.QUEUED)
+
+
+async def test_status_flush_replaces_garbage_file(tmp_path):
+    """An unparsable status file is replaced rather than raising."""
+    scheduler = LocalScheduler(workdir=tmp_path)
+    job = await scheduler.create_job(0, ["true"])
+    await job.status_file.a_write_text("abc")
+
+    await job.set_status(JobStatus.SUBMITTED)
+
+    assert await job.status_file.a_read_text() == str(JobStatus.SUBMITTED)
+
+
+async def test_status_flush_exact_content_and_no_temp_files(tmp_path):
+    """After a write, job.status has exact integer text and no temp files remain."""
+    scheduler = LocalScheduler(workdir=tmp_path)
+    job = await scheduler.create_job(0, ["true"])
+    await job.status_file.a_write_text("000000")
+
+    await job.set_status(JobStatus.SUBMITTED)
+
+    assert await job.status_file.a_read_text() == str(JobStatus.SUBMITTED)
+    temp_files = [
+        name
+        for name in os.listdir(os.fspath(job.metadir))
+        if name.startswith(".job.status.")
+    ]
+    assert temp_files == []
