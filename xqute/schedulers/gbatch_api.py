@@ -303,30 +303,23 @@ class GBatchApiClient:
         """
         return await self.list_jobs(filter=DEFAULT_LIST_FILTER)
 
-    async def cancel_job(self, jid: str) -> dict[str, Any]:
+    async def cancel_job(self, jid: str) -> None:
         """Cancel a running or queued job.
 
         Args:
             jid: Job ID.
-
-        Returns:
-            Operation response dictionary.
         """
         url = f"{self._jobs_url}/{quote(jid, safe='')}:cancel"
-        data = await self._request("POST", url, json_body={})
-        return data if isinstance(data, dict) else {}
+        await self._request("POST", url, json_body={})
 
-    async def delete_job(self, jid: str) -> dict[str, Any] | None:
+    async def delete_job(self, jid: str) -> None:
         """Delete a job, treating HTTP 404 as success.
 
         Args:
             jid: Job ID.
-
-        Returns:
-            Operation response dictionary, or ``None`` if already absent.
         """
         url = f"{self._jobs_url}/{quote(jid, safe='')}"
-        return await self._request("DELETE", url, allow_404=True)
+        await self._request("DELETE", url, allow_404=True)
 
     async def close(self) -> None:
         """Close the owned token and pooled HTTP session."""

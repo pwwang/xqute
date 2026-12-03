@@ -47,7 +47,9 @@ def describe_job(jid):
         print("Job not found")
         sys.exit(1)
 
-    print("  state: RUNNING")
+    raw = os.environ.get("MOCK_GCLOUD_JOBS", "")
+    jobs_map = json.loads(raw) if raw else {}
+    print(f"  state: {jobs_map.get(jid, 'RUNNING')}")
     sys.exit(0)
 
 
@@ -82,15 +84,14 @@ def list_jobs():
 if __name__ == "__main__":
     log_invocation()
     args = sys.argv[1:]
-    if args[:3] == ["alpha", "batch", "jobs"] and len(args) >= 4:
-        if args[3] == "cancel":
-            cancel_job()
-    elif args[:2] == ["batch", "jobs"] and len(args) >= 3:
+    if args[:2] == ["batch", "jobs"] and len(args) >= 3:
         action = args[2]
         if action == "submit":
             submit_job()
         elif action == "describe":
             describe_job(args[3])
+        elif action == "cancel":
+            cancel_job()
         elif action == "delete":
             delete_job()
         elif action == "list":

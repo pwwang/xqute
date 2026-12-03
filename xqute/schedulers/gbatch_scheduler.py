@@ -640,10 +640,9 @@ class GbatchScheduler(Scheduler):
         return SpecPath(conf_file, mounted=await conf_file.get_fspath())
 
     async def cleanup(self) -> None:
-        """Close the active Batch transport when the run ends."""
+        """Release the Batch transport's resources; the client stays reusable."""
         if self._api_client is not None:
             await self._api_client.close()
-            self._api_client = None
 
     async def _delete_job(self, job: Job) -> None:
         """Try to delete the job from google cloud's registry
@@ -696,6 +695,17 @@ class GbatchScheduler(Scheduler):
     async def kill_job(self, job: Job):
         jid = await job.get_jid()
         if not jid:
+            return
+        state = await self._api_client.get_job_state(  # type: ignore[union-attr]
+            str(jid)
+        )
+        if state in ("SUCCEEDED", "FAILED", "CANCELLED"):
+            logger.debug(
+                "/Sched-%s Job %r already in state %s; not cancelling.",
+                self.name,
+                job,
+                state,
+            )
             return
         await self._api_client.cancel_job(  # type: ignore[union-attr]
             str(jid)

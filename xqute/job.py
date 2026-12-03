@@ -2,12 +2,41 @@
 
 from __future__ import annotations
 
+import asyncio
+import os
 import shlex
+import tempfile
 from typing import Any, Tuple
+
+from panpath import LocalPath
 
 from .defaults import JobStatus
 from .utils import logger, CommandType
 from .path import SpecPath
+
+
+def _publish_status(path: str, stat: int) -> None:
+    """Atomically write `stat` to `path` unless a newer status is already on disk."""
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            on_disk: int | None = int(fh.read())
+    except (OSError, ValueError):
+        on_disk = None
+    if on_disk is not None and stat < on_disk:
+        return
+
+    fd, tmp = tempfile.mkstemp(prefix=".job.status.", dir=os.path.dirname(path) or ".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(str(stat))
+        os.replace(tmp, path)
+        tmp = ""
+    finally:
+        if tmp:  # pragma: no cover
+            try:
+                os.unlink(tmp)
+            except FileNotFoundError:
+                pass
 
 
 class Job:
@@ -186,6 +215,20 @@ class Job:
         # Don't log here - let scheduler handle transition logging
         return self._status
 
+    async def _flush_status_file(self, stat: int) -> None:
+        """Flush status to disk without downgrading a newer wrapper status."""
+        if isinstance(self.status_file, LocalPath):
+            await asyncio.to_thread(_publish_status, os.fspath(self.status_file), stat)
+            return
+
+        try:
+            on_disk: int | None = int(await self.status_file.a_read_text())
+        except (OSError, ValueError, TypeError):
+            # Missing or unreadable/corrupt file: no constraint.
+            on_disk = None
+        if on_disk is None or stat >= on_disk:
+            await self.status_file.a_write_text(str(stat))
+
     async def set_status(self, stat: int, flush: bool = True) -> None:
         """Set the status manually
 
@@ -212,13 +255,7 @@ class Job:
                 # Statuses are ordered such that a write may only move the file
                 # forward. FAILED (7) still outranks FINISHED (6), so a real
                 # failure can overwrite a success.
-                try:
-                    on_disk = int(await self.status_file.a_read_text())
-                except Exception:
-                    # Missing or unreadable/corrupt file: no constraint.
-                    on_disk = None
-                if on_disk is None or stat >= on_disk:
-                    await self.status_file.a_write_text(str(stat))
+                await self._flush_status_file(stat)
 
     async def get_rc(self) -> int:
         """The return code of the job"""
