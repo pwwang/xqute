@@ -5,11 +5,11 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 
-class BatchTransportError(Exception):
+class GBatchTransportError(Exception):
     """Raised by any Google Cloud Batch transport."""
 
 
-class BatchTransport(Protocol):
+class GBatchTransport(Protocol):
     """Unified async transport interface for Google Cloud Batch."""
 
     async def submit_job(self, jid: str, job_dict: dict[str, Any]) -> str:

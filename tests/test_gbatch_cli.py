@@ -12,8 +12,8 @@ import pytest
 from panpath import PanPath
 
 from xqute.defaults import JobStatus
-from xqute.schedulers.gbatch_cli import BatchCliClient, BatchCliError
-from xqute.schedulers.gbatch_transport import BatchTransportError
+from xqute.schedulers.gbatch_cli import GBatchCliClient, GBatchCliError
+from xqute.schedulers.gbatch_transport import GBatchTransportError
 from xqute.schedulers.gbatch_scheduler import GbatchScheduler
 
 from .conftest import BUCKET
@@ -56,7 +56,7 @@ async def test_cli_argv_shapes_and_close(gcloud, tmp_path, monkeypatch):
         "MOCK_GCLOUD_JOBS", json.dumps({"job-abc-0": "RUNNING"})
     )
 
-    client = BatchCliClient(gcloud, PROJECT, LOCATION)
+    client = GBatchCliClient(gcloud, PROJECT, LOCATION)
     jid = await client.submit_job("job-abc-0", {"labels": {"xqute": "true"}})
     assert jid == "job-abc-0"
 
@@ -140,7 +140,7 @@ async def test_submit_writes_json_tempfile_and_cleans_up_on_success_and_error(
         "    sys.exit(3)\n"
     )
     fake_gcloud = _make_script(tmp_path, "fake_gcloud_submit", body)
-    client = BatchCliClient(fake_gcloud, PROJECT, LOCATION)
+    client = GBatchCliClient(fake_gcloud, PROJECT, LOCATION)
 
     assert await client.submit_job("job-tmp-0", payload) == "job-tmp-0"
     cfg_path_ok = Path(path_record.read_text(encoding="utf-8"))
@@ -149,7 +149,7 @@ async def test_submit_writes_json_tempfile_and_cleans_up_on_success_and_error(
 
     os.environ["FAIL_SUBMIT"] = "1"
     try:
-        with pytest.raises(BatchCliError) as exc_info:
+        with pytest.raises(GBatchCliError) as exc_info:
             await client.submit_job("job-tmp-1", payload)
         assert exc_info.value.returncode == 3
         assert "submit boom" in exc_info.value.stderr
@@ -164,7 +164,7 @@ async def test_describe_state_parsing_and_unknown_cases(
     gcloud, tmp_path, monkeypatch
 ):
     """get_job_state parses state lines and returns UNKNOWN on error or missing line."""
-    client = BatchCliClient(gcloud, PROJECT, LOCATION)
+    client = GBatchCliClient(gcloud, PROJECT, LOCATION)
     assert await client.get_job_state("job-good-0") == "RUNNING"
     assert await client.get_job_state("notfound") == "UNKNOWN"
 
@@ -177,16 +177,16 @@ async def test_describe_state_parsing_and_unknown_cases(
         "gcloud_no_state",
         "print('name: projects/p/locations/l/jobs/j-0')\n",
     )
-    assert await BatchCliClient(no_state_gcloud, PROJECT, LOCATION).get_job_state(
+    assert await GBatchCliClient(no_state_gcloud, PROJECT, LOCATION).get_job_state(
         "j-0"
     ) == "UNKNOWN"
 
-    missing_client = BatchCliClient(
+    missing_client = GBatchCliClient(
         str(tmp_path / "does_not_exist_gcloud"), PROJECT, LOCATION
     )
-    with pytest.raises(BatchCliError) as exc_info:
+    with pytest.raises(GBatchCliError) as exc_info:
         await missing_client.get_job_state("job-good-0")
-    assert isinstance(exc_info.value, BatchTransportError)
+    assert isinstance(exc_info.value, GBatchTransportError)
     assert exc_info.value.returncode is None
 
 
@@ -213,51 +213,51 @@ async def test_list_json_parsing_and_malformed_outputs(tmp_path):
         "gcloud_list_mixed",
         f"import json; print(json.dumps({mixed_items!r}))\n",
     )
-    states = await BatchCliClient(mixed_gcloud, PROJECT, LOCATION).list_job_states()
+    states = await GBatchCliClient(mixed_gcloud, PROJECT, LOCATION).list_job_states()
     assert states == {"j-1": "RUNNING", "j-2": "SCHEDULED"}
 
     bad_json_gcloud = _make_script(
         tmp_path, "gcloud_bad_json", "print('not valid json')\n"
     )
-    with pytest.raises(BatchCliError, match="Failed to parse"):
-        await BatchCliClient(bad_json_gcloud, PROJECT, LOCATION).list_job_states()
+    with pytest.raises(GBatchCliError, match="Failed to parse"):
+        await GBatchCliClient(bad_json_gcloud, PROJECT, LOCATION).list_job_states()
 
     non_list_gcloud = _make_script(
         tmp_path, "gcloud_non_list", 'print(\'{"jobs": []}\')\n'
     )
-    with pytest.raises(BatchCliError, match="Expected JSON list"):
-        await BatchCliClient(non_list_gcloud, PROJECT, LOCATION).list_job_states()
+    with pytest.raises(GBatchCliError, match="Expected JSON list"):
+        await GBatchCliClient(non_list_gcloud, PROJECT, LOCATION).list_job_states()
 
 
 async def test_submit_failure_raises_batch_cli_error(gcloud, monkeypatch):
-    """MOCK_GCLOUD_FAIL=submit makes submit_job raise BatchCliError."""
+    """MOCK_GCLOUD_FAIL=submit makes submit_job raise GBatchCliError."""
     monkeypatch.setenv("MOCK_GCLOUD_FAIL", "submit")
-    client = BatchCliClient(gcloud, PROJECT, LOCATION)
-    with pytest.raises(BatchCliError) as exc_info:
+    client = GBatchCliClient(gcloud, PROJECT, LOCATION)
+    with pytest.raises(GBatchCliError) as exc_info:
         await client.submit_job("job-fail-0", {"labels": {"xqute": "true"}})
-    assert isinstance(exc_info.value, BatchTransportError)
+    assert isinstance(exc_info.value, GBatchTransportError)
     assert exc_info.value.returncode == 2
     assert "mock gcloud submit failed" in exc_info.value.stderr
 
 
 async def test_cancel_failure_raises_batch_cli_error(gcloud, monkeypatch):
-    """MOCK_GCLOUD_FAIL=cancel makes cancel_job raise BatchCliError."""
+    """MOCK_GCLOUD_FAIL=cancel makes cancel_job raise GBatchCliError."""
     monkeypatch.setenv("MOCK_GCLOUD_FAIL", "cancel")
-    client = BatchCliClient(gcloud, PROJECT, LOCATION)
-    with pytest.raises(BatchCliError) as exc_info:
+    client = GBatchCliClient(gcloud, PROJECT, LOCATION)
+    with pytest.raises(GBatchCliError) as exc_info:
         await client.cancel_job("job-fail-0")
-    assert isinstance(exc_info.value, BatchTransportError)
+    assert isinstance(exc_info.value, GBatchTransportError)
     assert exc_info.value.returncode == 2
     assert "mock gcloud cancel failed" in exc_info.value.stderr
 
 
 async def test_delete_failure_raises_batch_cli_error(gcloud, monkeypatch):
-    """MOCK_GCLOUD_FAIL=delete makes delete_job raise BatchCliError."""
+    """MOCK_GCLOUD_FAIL=delete makes delete_job raise GBatchCliError."""
     monkeypatch.setenv("MOCK_GCLOUD_FAIL", "delete")
-    client = BatchCliClient(gcloud, PROJECT, LOCATION)
-    with pytest.raises(BatchCliError) as exc_info:
+    client = GBatchCliClient(gcloud, PROJECT, LOCATION)
+    with pytest.raises(GBatchCliError) as exc_info:
         await client.delete_job("job-fail-0")
-    assert isinstance(exc_info.value, BatchTransportError)
+    assert isinstance(exc_info.value, GBatchTransportError)
     assert exc_info.value.returncode == 2
     assert "mock gcloud delete failed" in exc_info.value.stderr
 
@@ -265,7 +265,7 @@ async def test_delete_failure_raises_batch_cli_error(gcloud, monkeypatch):
 async def test_delete_absent_job_is_success(gcloud, monkeypatch):
     """A NOT_FOUND delete means the job is already absent, so it succeeds."""
     monkeypatch.setenv("MOCK_GCLOUD_FAIL", "delete-not-found")
-    client = BatchCliClient(gcloud, PROJECT, LOCATION)
+    client = GBatchCliClient(gcloud, PROJECT, LOCATION)
     await client.delete_job("job-absent-0")
 
 
@@ -282,8 +282,8 @@ async def test_delete_permission_denied_raises_batch_cli_error(tmp_path):
         ")\n"
         "sys.exit(1)\n",
     )
-    client = BatchCliClient(denied_gcloud, PROJECT, LOCATION)
-    with pytest.raises(BatchCliError) as exc_info:
+    client = GBatchCliClient(denied_gcloud, PROJECT, LOCATION)
+    with pytest.raises(GBatchCliError) as exc_info:
         await client.delete_job("job-denied-0")
     assert exc_info.value.returncode == 1
     assert "PERMISSION_DENIED" in exc_info.value.stderr
@@ -325,12 +325,12 @@ async def test_submit_with_absent_delete_succeeds(
 
 
 async def test_list_failure_raises_batch_cli_error(gcloud, monkeypatch):
-    """MOCK_GCLOUD_FAIL=list makes list_job_states raise BatchCliError."""
+    """MOCK_GCLOUD_FAIL=list makes list_job_states raise GBatchCliError."""
     monkeypatch.setenv("MOCK_GCLOUD_FAIL", "list")
-    client = BatchCliClient(gcloud, PROJECT, LOCATION)
-    with pytest.raises(BatchCliError) as exc_info:
+    client = GBatchCliClient(gcloud, PROJECT, LOCATION)
+    with pytest.raises(GBatchCliError) as exc_info:
         await client.list_job_states()
-    assert isinstance(exc_info.value, BatchTransportError)
+    assert isinstance(exc_info.value, GBatchTransportError)
     assert exc_info.value.returncode == 2
     assert "mock gcloud list failed" in exc_info.value.stderr
 
@@ -338,7 +338,7 @@ async def test_list_failure_raises_batch_cli_error(gcloud, monkeypatch):
 async def test_cli_list_error_falls_back_in_prefetch_job_states(
     gcloud, workdir, tmp_path, monkeypatch
 ):
-    """list_job_states raising BatchCliError makes prefetch_job_states return None."""
+    """list_job_states raising GBatchCliError makes prefetch_job_states return None."""
     log_file = tmp_path / "gcloud.log"
     monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
     monkeypatch.setenv("MOCK_GCLOUD_FAIL", "list")
@@ -370,7 +370,7 @@ async def test_cli_list_error_falls_back_in_prefetch_job_states(
 async def test_scheduler_cli_kill_and_delete_propagate_batch_cli_error(
     gcloud, workdir, monkeypatch
 ):
-    """GbatchScheduler.kill_job and _delete_job propagate BatchCliError on CLI."""
+    """GbatchScheduler.kill_job and _delete_job propagate GBatchCliError on CLI."""
     scheduler = GbatchScheduler(
         project=PROJECT,
         location=LOCATION,
@@ -382,11 +382,11 @@ async def test_scheduler_cli_kill_and_delete_propagate_batch_cli_error(
     await job.set_jid("gbatch-cli-err-0")
 
     monkeypatch.setenv("MOCK_GCLOUD_FAIL", "cancel")
-    with pytest.raises(BatchCliError) as exc_info:
+    with pytest.raises(GBatchCliError) as exc_info:
         await scheduler.kill_job(job)
     assert exc_info.value.returncode == 2
 
     monkeypatch.setenv("MOCK_GCLOUD_FAIL", "delete")
-    with pytest.raises(BatchCliError) as exc_info:
+    with pytest.raises(GBatchCliError) as exc_info:
         await scheduler._delete_job(job)
     assert exc_info.value.returncode == 2

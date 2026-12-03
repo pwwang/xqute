@@ -7,7 +7,7 @@ import json
 from typing import Any
 from urllib.parse import quote
 
-from .gbatch_transport import BatchTransportError
+from .gbatch_transport import GBatchTransportError
 
 try:
     import aiohttp
@@ -26,7 +26,7 @@ LIST_FIELDS = "jobs(name,status/state),nextPageToken"
 DEFAULT_LIST_FILTER = 'labels.xqute="true"'
 
 
-class BatchApiError(BatchTransportError):
+class GBatchApiError(GBatchTransportError):
     """Error returned by the Google Cloud Batch REST API.
 
     Args:
@@ -73,7 +73,7 @@ def _is_retryable_status(status: int) -> bool:
     return status == 429 or 500 <= status < 600
 
 
-class BatchApiClient:
+class GBatchApiClient:
     """Async client for the Google Cloud Batch v1 REST API.
 
     Uses a single pooled :class:`aiohttp.ClientSession` and authenticates via
@@ -101,7 +101,7 @@ class BatchApiClient:
     ) -> None:
         if not HAS_DEPS:
             raise ImportError(
-                "BatchApiClient requires the 'gcs' extra "
+                "GBatchApiClient requires the 'gcs' extra "
                 "(install with `pip install 'xqute[gcs]'`)."
             )
         self.project = project
@@ -133,7 +133,7 @@ class BatchApiClient:
             self._owns_token = True
         access_token = await self._token.get()
         if not access_token:
-            raise BatchApiError(401, "Failed to obtain ADC access token")
+            raise GBatchApiError(401, "Failed to obtain ADC access token")
         return {"Authorization": f"Bearer {access_token}"}
 
     async def _request(
@@ -173,9 +173,9 @@ class BatchApiClient:
                     await asyncio.sleep(self._RETRY_BASE_DELAY * (2**attempt))
                     continue
 
-                raise BatchApiError(status, message)
+                raise GBatchApiError(status, message)
 
-        raise BatchApiError(500, "Exhausted retries")  # pragma: no cover
+        raise GBatchApiError(500, "Exhausted retries")  # pragma: no cover
 
     async def submit_job(self, jid: str, job_dict: dict[str, Any]) -> str:
         """Submit a job and return its job ID.

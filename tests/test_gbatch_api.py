@@ -20,8 +20,8 @@ from panpath import PanPath
 
 from xqute.defaults import JobStatus
 from xqute.schedulers import gbatch_scheduler as gbatch_mod
-from xqute.schedulers.gbatch_api import BatchApiClient, BatchApiError
-from xqute.schedulers.gbatch_cli import BatchCliClient
+from xqute.schedulers.gbatch_api import GBatchApiClient, GBatchApiError
+from xqute.schedulers.gbatch_cli import GBatchCliClient
 from xqute.schedulers.gbatch_scheduler import GbatchScheduler
 from xqute.utils import logger as xqute_logger
 
@@ -106,7 +106,7 @@ async def test_rest_submit_sends_post_with_job_json_and_returns_jid(workdir):
             api="rest",
             jobname_prefix="restjob",
         )
-        scheduler._api_client = BatchApiClient(
+        scheduler._api_client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=token
         )
         try:
@@ -152,7 +152,7 @@ async def test_rest_get_job_requests_fields_and_parses_state(workdir):
 
     async with TestServer(app) as server:
         endpoint = str(server.make_url("")).rstrip("/")
-        client = BatchApiClient(
+        client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         scheduler = GbatchScheduler(
@@ -219,7 +219,7 @@ async def test_rest_list_jobs_paginates_and_encodes_filter_once(workdir):
 
     async with TestServer(app) as server:
         endpoint = str(server.make_url("")).rstrip("/")
-        client = BatchApiClient(
+        client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         scheduler = GbatchScheduler(
@@ -309,7 +309,7 @@ async def test_rest_list_403_triggers_describe_fallback(
             workdir=workdir,
             api="rest",
         )
-        scheduler._api_client = BatchApiClient(
+        scheduler._api_client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         try:
@@ -345,7 +345,7 @@ async def test_rest_404_on_get_returns_none_and_delete_succeeds():
 
     async with TestServer(app) as server:
         endpoint = str(server.make_url("")).rstrip("/")
-        client = BatchApiClient(
+        client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         try:
@@ -358,7 +358,7 @@ async def test_rest_404_on_get_returns_none_and_delete_succeeds():
 async def test_api_cli_uses_mock_gcloud_and_never_builds_rest_client(
     gcloud, workdir, tmp_path, monkeypatch
 ):
-    """api='cli' uses mock gcloud and never imports/builds BatchApiClient."""
+    """api='cli' uses mock gcloud and never imports/builds GBatchApiClient."""
     def forbid_rest():
         raise AssertionError("REST client must not be built when api='cli'")
 
@@ -380,7 +380,7 @@ async def test_api_cli_uses_mock_gcloud_and_never_builds_rest_client(
 
     job = await scheduler.create_job(0, ["echo", "1"])
     assert scheduler._transport == "cli"
-    assert isinstance(scheduler._api_client, BatchCliClient)
+    assert isinstance(scheduler._api_client, GBatchCliClient)
     jid = await scheduler.submit_job(job)
     assert jid.startswith("gbatch-")
 
@@ -418,7 +418,7 @@ async def test_api_auto_with_gcloud_selects_cli(
 
     job = await scheduler.create_job(0, ["echo", "1"])
     assert scheduler._transport == "cli"
-    assert isinstance(scheduler._api_client, BatchCliClient)
+    assert isinstance(scheduler._api_client, GBatchCliClient)
     jid = await scheduler.submit_job(job)
     assert jid.startswith("gbatch-")
     calls = log_file.read_text(encoding="utf-8").splitlines()
@@ -444,7 +444,7 @@ async def test_api_rest_with_gcloud_still_selects_rest(gcloud, workdir):
             workdir=workdir,
             api="rest",
         )
-        scheduler._api_client = BatchApiClient(
+        scheduler._api_client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         try:
@@ -474,7 +474,7 @@ async def test_rest_cancel_job_and_kill_job(workdir):
             workdir=workdir,
             api="rest",
         )
-        scheduler._api_client = BatchApiClient(
+        scheduler._api_client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         try:
@@ -487,8 +487,9 @@ async def test_rest_cancel_job_and_kill_job(workdir):
 
 
 async def test_rest_retries_429_and_5xx_then_raises_batch_api_error(monkeypatch):
-    """Client retries 429 and 5xx three times and raises BatchApiError on exhaustion."""
-    monkeypatch.setattr(BatchApiClient, "_RETRY_BASE_DELAY", 0.0)
+    """Client retries 429 and 5xx three times and raises GBatchApiError on
+    exhaustion."""
+    monkeypatch.setattr(GBatchApiClient, "_RETRY_BASE_DELAY", 0.0)
 
     attempts = {"flaky": 0, "always_500": 0}
 
@@ -524,7 +525,7 @@ async def test_rest_retries_429_and_5xx_then_raises_batch_api_error(monkeypatch)
 
     async with TestServer(app) as server:
         endpoint = str(server.make_url("")).rstrip("/")
-        client = BatchApiClient(
+        client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         try:
@@ -534,8 +535,8 @@ async def test_rest_retries_429_and_5xx_then_raises_batch_api_error(monkeypatch)
             assert data["status"]["state"] == "RUNNING"
             assert attempts["flaky"] == 4
 
-            # Exhausting retries raises BatchApiError with status and message
-            with pytest.raises(BatchApiError) as exc_info:
+            # Exhausting retries raises GBatchApiError with status and message
+            with pytest.raises(GBatchApiError) as exc_info:
                 await client.get_job("always_500")
             assert exc_info.value.status == 500
             assert exc_info.value.message == "Internal failure"
@@ -571,13 +572,13 @@ async def test_api_auto_falls_back_to_cli_on_initial_401(
             api="auto",
         )
         scheduler.gcloud = gcloud
-        scheduler._api_client = BatchApiClient(
+        scheduler._api_client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         try:
             job = await scheduler.create_job(0, ["echo", "1"])
             assert scheduler._transport == "cli"
-            assert isinstance(scheduler._api_client, BatchCliClient)
+            assert isinstance(scheduler._api_client, GBatchCliClient)
             assert http_calls == ["xqute-permission-probe"]
 
             await job.set_jid("gbatch-abc-0")
@@ -614,7 +615,7 @@ async def test_missing_extra_and_invalid_api_mode(workdir, monkeypatch):
     )
     await auto_sched.post_init()
     assert auto_sched._transport == "cli"
-    assert isinstance(auto_sched._api_client, BatchCliClient)
+    assert isinstance(auto_sched._api_client, GBatchCliClient)
 
     with pytest.raises(ValueError, match="Invalid 'api' option"):
         GbatchScheduler(
@@ -646,7 +647,7 @@ def test_batch_api_importable_without_gcs_extra(monkeypatch):
             module = importlib.import_module(mod_name)
             assert module.HAS_DEPS is False
             with pytest.raises(ImportError, match="gcs"):
-                module.BatchApiClient("project", "location")
+                module.GBatchApiClient("project", "location")
     finally:
         for name, value in saved.items():
             if value is missing:
@@ -700,7 +701,7 @@ async def test_api_auto_403_on_list_keeps_rest_when_get_succeeds(
             api="auto",
         )
         scheduler.gcloud = gcloud
-        scheduler._api_client = BatchApiClient(
+        scheduler._api_client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         try:
@@ -746,13 +747,13 @@ async def test_api_auto_falls_back_to_cli_on_initial_403(
             api="auto",
         )
         scheduler.gcloud = gcloud
-        scheduler._api_client = BatchApiClient(
+        scheduler._api_client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         try:
             job = await scheduler.create_job(0, ["echo", "1"])
             assert scheduler._transport == "cli"
-            assert isinstance(scheduler._api_client, BatchCliClient)
+            assert isinstance(scheduler._api_client, GBatchCliClient)
             assert http_calls == ["xqute-permission-probe"]
 
             await job.set_jid("gbatch-abc-0")
@@ -792,7 +793,7 @@ async def test_list_jobs_respects_max_pages_and_reuses_session():
 
     async with TestServer(app) as server:
         endpoint = str(server.make_url("")).rstrip("/")
-        client = BatchApiClient(
+        client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         try:
@@ -832,13 +833,13 @@ async def test_api_auto_resolves_to_rest_with_single_probe(
     async with TestServer(app) as server:
         endpoint = str(server.make_url("")).rstrip("/")
 
-        def make_client(project: str, location: str) -> BatchApiClient:
-            return BatchApiClient(
+        def make_client(project: str, location: str) -> GBatchApiClient:
+            return GBatchApiClient(
                 project, location, endpoint=endpoint, token=DummyToken()
             )
 
         monkeypatch.setattr(
-            gbatch_mod, "_import_gbatch_api", lambda: (make_client, BatchApiError)
+            gbatch_mod, "_import_gbatch_api", lambda: (make_client, GBatchApiError)
         )
         scheduler = GbatchScheduler(
             project=PROJECT,
@@ -908,14 +909,14 @@ async def test_rest_401_on_later_submit_raises_without_spawning_gcloud(
             api="auto",
         )
         scheduler.gcloud = gcloud
-        scheduler._api_client = BatchApiClient(
+        scheduler._api_client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         try:
             job = await scheduler.create_job(0, ["echo", "hello"])
             assert scheduler._transport == "rest"
 
-            with pytest.raises(BatchApiError) as exc_info:
+            with pytest.raises(GBatchApiError) as exc_info:
                 await scheduler.submit_job(job)
 
             assert exc_info.value.status == 401
@@ -958,14 +959,14 @@ async def test_api_auto_probe_403_resolves_to_cli_with_no_further_http(
             api="auto",
         )
         scheduler.gcloud = gcloud
-        scheduler._api_client = BatchApiClient(
+        scheduler._api_client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         try:
             job = await scheduler.create_job(0, ["echo", "0"])
             assert scheduler._transport == "cli"
             assert scheduler.api == "auto"
-            assert isinstance(scheduler._api_client, BatchCliClient)
+            assert isinstance(scheduler._api_client, GBatchCliClient)
             assert http_calls == [("GET", f"{BASE_PATH}/xqute-permission-probe")]
 
             await job.set_jid("gbatch-probe403-0")
@@ -1007,11 +1008,11 @@ async def test_api_rest_probe_failure_raises_and_never_touches_cli(
             workdir=workdir,
             api="rest",
         )
-        scheduler._api_client = BatchApiClient(
+        scheduler._api_client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         try:
-            with pytest.raises(BatchApiError) as exc_info:
+            with pytest.raises(GBatchApiError) as exc_info:
                 await scheduler.post_init()
 
             assert exc_info.value.status == 403
@@ -1048,7 +1049,7 @@ async def test_api_cli_builds_no_rest_client_and_zero_http_across_sweep(
 
     job = await scheduler.create_job(0, ["echo", "0"])
     assert scheduler._transport == "cli"
-    assert isinstance(scheduler._api_client, BatchCliClient)
+    assert isinstance(scheduler._api_client, GBatchCliClient)
 
     await job.set_jid("gbatch-cli-sweep-0")
     await job.set_status(JobStatus.SUBMITTED)
@@ -1101,7 +1102,7 @@ async def test_api_rest_zero_gcloud_across_sweep_including_failed_list(
             workdir=workdir,
             api="rest",
         )
-        scheduler._api_client = BatchApiClient(
+        scheduler._api_client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         try:
@@ -1146,7 +1147,7 @@ async def test_api_auto_probe_403_without_gcloud_raises_both_failures(
             workdir=workdir,
             api="auto",
         )
-        scheduler._api_client = BatchApiClient(
+        scheduler._api_client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         try:
@@ -1166,7 +1167,7 @@ async def test_api_auto_probe_500_raises_without_cli_fallback(
     gcloud, workdir, monkeypatch
 ):
     """auto raises non-401/403 probe errors instead of falling back to CLI."""
-    monkeypatch.setattr(BatchApiClient, "_RETRY_BASE_DELAY", 0.0)
+    monkeypatch.setattr(GBatchApiClient, "_RETRY_BASE_DELAY", 0.0)
 
     async def handle_500(request: web.Request) -> web.Response:
         return web.json_response(
@@ -1186,11 +1187,11 @@ async def test_api_auto_probe_500_raises_without_cli_fallback(
             api="auto",
         )
         scheduler.gcloud = gcloud
-        scheduler._api_client = BatchApiClient(
+        scheduler._api_client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         try:
-            with pytest.raises(BatchApiError) as exc_info:
+            with pytest.raises(GBatchApiError) as exc_info:
                 await scheduler.post_init()
 
             assert exc_info.value.status == 500
@@ -1201,7 +1202,7 @@ async def test_api_auto_probe_500_raises_without_cli_fallback(
 
 
 async def test_rest_delete_job_propagates_error(workdir):
-    """REST _delete_job propagates BatchApiError instead of swallowing it."""
+    """REST _delete_job propagates GBatchApiError instead of swallowing it."""
     async def handle_get(request: web.Request) -> web.Response:
         return web.json_response(
             {"error": {"code": 404, "message": "not found"}}, status=404
@@ -1224,13 +1225,13 @@ async def test_rest_delete_job_propagates_error(workdir):
             workdir=workdir,
             api="rest",
         )
-        scheduler._api_client = BatchApiClient(
+        scheduler._api_client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
         try:
             job = await scheduler.create_job(0, ["echo", "0"])
             await job.set_jid("j-del-0")
-            with pytest.raises(BatchApiError) as exc_info:
+            with pytest.raises(GBatchApiError) as exc_info:
                 await scheduler._delete_job(job)
             assert exc_info.value.status == 403
         finally:

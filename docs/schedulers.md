@@ -458,7 +458,7 @@ Passing an explicit `'gcloud': '/path/to/gcloud'` option implies `'cli'` unless 
 
 **IAM permissions:** Batched status polling calls `jobs.list` (requires `batch.jobs.list`), while per-job status checks call `jobs.get` (requires `batch.jobs.get`). If `jobs.list` is denied (e.g., HTTP `403`), xqute automatically falls back to per-job `jobs.get` calls on the same transport.
 
-**Error reporting:** Both REST and CLI transports raise a `BatchTransportError` (`BatchApiError` or `BatchCliError`) when job submission, cancellation, or deletion fails. Previously, CLI cancel and delete commands ignored non-zero `gcloud` exit codes and appeared to succeed; they now raise `BatchCliError` with the exit code and stderr output. The one exception is deleting a job that does not exist: both transports treat that as success (matching the REST client's 404 handling), because xqute deletes a job before every submit and a brand-new job has nothing to delete.
+**Error reporting:** Both REST and CLI transports raise a `GBatchTransportError` (`GBatchApiError` or `GBatchCliError`) when job submission, cancellation, or deletion fails. Previously, CLI cancel and delete commands ignored non-zero `gcloud` exit codes and appeared to succeed; they now raise `GBatchCliError` with the exit code and stderr output. The one exception is deleting a job that does not exist: both transports treat that as success (matching the REST client's 404 handling), because xqute deletes a job before every submit and a brand-new job has nothing to delete.
 
 ### Task Group Configuration
 

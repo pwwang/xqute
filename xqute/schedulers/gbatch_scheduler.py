@@ -22,8 +22,8 @@ from ..defaults import (
 )
 from ..utils import logger, sanitize_mounts
 from ..path import SpecPath
-from .gbatch_cli import BatchCliClient
-from .gbatch_transport import BatchTransport, BatchTransportError
+from .gbatch_cli import GBatchCliClient
+from .gbatch_transport import GBatchTransport, GBatchTransportError
 
 JOBNAME_PREFIX_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9-]{0,47}$")
 _VALID_API_MODES = ("auto", "rest", "cli")
@@ -33,9 +33,9 @@ _TRANSPORT_PROBE_JOB_ID = "xqute-permission-probe"
 def _import_gbatch_api():
     import aiohttp  # noqa: F401
     from gcloud.aio.auth import Token  # noqa: F401
-    from .gbatch_api import BatchApiClient, BatchApiError
+    from .gbatch_api import GBatchApiClient, GBatchApiError
 
-    return BatchApiClient, BatchApiError
+    return GBatchApiClient, GBatchApiError
 
 
 class GbatchScheduler(Scheduler):
@@ -189,7 +189,7 @@ class GbatchScheduler(Scheduler):
         self.location = location
         self._path_envs: dict[str, str] = {}
         self._transport: str | None = None
-        self._api_client: BatchTransport | None = None
+        self._api_client: GBatchTransport | None = None
 
         mount_as_cwd = mount_as_cwd or volume_as_cwd
         if mount_as_cwd and not mount_as_cwd.startswith("gs://"):
@@ -485,7 +485,7 @@ class GbatchScheduler(Scheduler):
 
         if self.api == "cli":
             self._transport = "cli"
-            self._api_client = BatchCliClient(
+            self._api_client = GBatchCliClient(
                 self.gcloud, self.project, self.location
             )
             logger.info(
@@ -497,7 +497,7 @@ class GbatchScheduler(Scheduler):
 
         if self.api == "auto" and self._gcloud_explicit:
             self._transport = "cli"
-            self._api_client = BatchCliClient(
+            self._api_client = GBatchCliClient(
                 self.gcloud, self.project, self.location
             )
             logger.info(
@@ -520,7 +520,7 @@ class GbatchScheduler(Scheduler):
                         "(install with `pip install 'xqute[gcs]'`)."
                     ) from exc
                 self._transport = "cli"
-                self._api_client = BatchCliClient(
+                self._api_client = GBatchCliClient(
                     self.gcloud, self.project, self.location
                 )
                 logger.info(
@@ -533,16 +533,16 @@ class GbatchScheduler(Scheduler):
                 return
             rest = client_cls(self.project, self.location)
 
-        from .gbatch_api import BatchApiError
+        from .gbatch_api import GBatchApiError
 
         try:
             await rest.get_job(_TRANSPORT_PROBE_JOB_ID)  # type: ignore[attr-defined]
-        except BatchApiError as exc:
+        except GBatchApiError as exc:
             await rest.close()
             if self.api == "auto" and exc.status in (401, 403):
                 if shutil.which(self.gcloud) is not None:
                     self._transport = "cli"
-                    self._api_client = BatchCliClient(
+                    self._api_client = GBatchCliClient(
                         self.gcloud, self.project, self.location
                     )
                     logger.info(
@@ -760,7 +760,7 @@ class GbatchScheduler(Scheduler):
             by_jid = (
                 await self._api_client.list_job_states()  # type: ignore[union-attr]
             )
-        except BatchTransportError as exc:
+        except GBatchTransportError as exc:
             logger.warning(
                 "/Sched-%s Failed to list jobs via %s (%s); "
                 "falling back to per-job status checks.",

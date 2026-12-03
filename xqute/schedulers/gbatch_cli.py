@@ -10,12 +10,12 @@ import tempfile
 from typing import Any
 
 from ..utils import close_subprocess
-from .gbatch_transport import BatchTransport, BatchTransportError
+from .gbatch_transport import GBatchTransport, GBatchTransportError
 
 _STATE_RE = re.compile(r"state: (.+)")
 
 
-class BatchCliError(BatchTransportError):
+class GBatchCliError(GBatchTransportError):
     """Error returned by a ``gcloud`` CLI invocation.
 
     Args:
@@ -34,7 +34,7 @@ class BatchCliError(BatchTransportError):
         super().__init__(msg)
 
 
-class BatchCliClient(BatchTransport):
+class GBatchCliClient(GBatchTransport):
     """Async client for Google Cloud Batch using the ``gcloud`` CLI.
 
     Args:
@@ -63,7 +63,7 @@ class BatchCliClient(BatchTransport):
                 stderr=asyncio.subprocess.PIPE,
             )
         except OSError as exc:
-            raise BatchCliError(
+            raise GBatchCliError(
                 None, f"Failed to execute {self.gcloud!r}: {exc}"
             ) from exc
 
@@ -76,7 +76,7 @@ class BatchCliClient(BatchTransport):
         stdout = stdout_bytes.decode(errors="replace")
         stderr = stderr_bytes.decode(errors="replace")
         if check and returncode != 0:
-            raise BatchCliError(returncode, stderr if stderr.strip() else stdout)
+            raise GBatchCliError(returncode, stderr if stderr.strip() else stdout)
         return returncode, stdout, stderr
 
     async def submit_job(self, jid: str, job_dict: dict[str, Any]) -> str:
@@ -166,12 +166,12 @@ class BatchCliClient(BatchTransport):
         try:
             items = json.loads(stdout)
         except Exception as exc:
-            raise BatchCliError(
+            raise GBatchCliError(
                 None, f"Failed to parse gcloud list output: {exc}"
             ) from exc
 
         if not isinstance(items, list):
-            raise BatchCliError(
+            raise GBatchCliError(
                 None,
                 f"Expected JSON list from gcloud list, got {type(items).__name__}",
             )
@@ -219,7 +219,7 @@ class BatchCliClient(BatchTransport):
         """Delete a job via ``gcloud batch jobs delete``.
 
         Deleting a job that does not exist is treated as success, matching
-        :meth:`BatchApiClient.delete_job`'s ``allow_404`` semantics.
+        :meth:`GBatchApiClient.delete_job`'s ``allow_404`` semantics.
 
         Args:
             jid: Job ID.
@@ -242,7 +242,7 @@ class BatchCliClient(BatchTransport):
         text = f"{stderr}\n{stdout}".lower()
         if "not_found" in text or "not found" in text or "does not exist" in text:
             return
-        raise BatchCliError(returncode, stderr if stderr.strip() else stdout)
+        raise GBatchCliError(returncode, stderr if stderr.strip() else stdout)
 
     async def close(self) -> None:
         """No-op; the CLI client holds no persistent resources."""
