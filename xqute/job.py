@@ -223,7 +223,7 @@ class Job:
 
         try:
             on_disk: int | None = int(await self.status_file.a_read_text())
-        except Exception:
+        except (OSError, ValueError, TypeError):
             # Missing or unreadable/corrupt file: no constraint.
             on_disk = None
         if on_disk is None or stat >= on_disk:

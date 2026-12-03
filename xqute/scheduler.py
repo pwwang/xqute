@@ -635,12 +635,12 @@ class Scheduler(ABC):
         for job in jobs:
             status = await job.get_status()
             if status in (JobStatus.SUBMITTED, JobStatus.RUNNING):
+                # Shutdown cleanup is best-effort: one failed cancel must not
+                # strand the remaining jobs. CancelledError is a BaseException
+                # and still propagates.
                 try:
                     await self.kill_job_and_update_status(job)
-                except Exception as exc:
-                    # Shutdown cleanup is best-effort: one failed cancel must not
-                    # strand the remaining jobs. CancelledError is a BaseException
-                    # and still propagates.
+                except Exception as exc:  # pylint: disable=broad-exception-caught
                     logger.warning(
                         "/Sched-%s Failed to kill running job %s: %s",
                         self.name,
