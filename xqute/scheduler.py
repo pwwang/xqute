@@ -635,7 +635,19 @@ class Scheduler(ABC):
         for job in jobs:
             status = await job.get_status()
             if status in (JobStatus.SUBMITTED, JobStatus.RUNNING):
-                await self.kill_job_and_update_status(job)
+                try:
+                    await self.kill_job_and_update_status(job)
+                except Exception as exc:
+                    # Shutdown cleanup is best-effort: one failed cancel must not
+                    # strand the remaining jobs. CancelledError is a BaseException
+                    # and still propagates.
+                    logger.warning(
+                        "/Sched-%s Failed to kill running job %s: %s",
+                        self.name,
+                        job.index,
+                        exc,
+                        exc_info=True,
+                    )
 
     async def job_is_submitted_or_running(self, job: Job) -> bool:
         """Check if a job is already submitted or running

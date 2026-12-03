@@ -1494,3 +1494,97 @@ async def test_gbatch_cleanup_is_idempotent_and_client_reusable(gcloud, workdir)
 
     assert scheduler._api_client is not None
     assert await scheduler._api_client.list_job_states() == {}
+
+
+def _failing_cancel_gcloud(gcloud, tmp_path):
+    """Build a gcloud wrapper whose cancel always exits 1 and is logged."""
+    wrapper = tmp_path / "gcloud_fail_cancel"
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "alpha" ] && [ "$3" = "jobs" ] && [ "$4" = "cancel" ]; then\n'
+        '  echo "$@" >> "$MOCK_GCLOUD_LOG"\n'
+        "  exit 1\n"
+        "fi\n"
+        f'exec "{gcloud}" "$@"\n',
+        encoding="utf-8",
+    )
+    wrapper.chmod(wrapper.stat().st_mode | stat.S_IEXEC)
+    return str(wrapper)
+
+
+async def test_kill_job_skips_cancel_for_terminal_state(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """A SUCCEEDED job is not cancelled, so its cancel failure cannot raise."""
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    monkeypatch.setenv("MOCK_GCLOUD_JOBS", json.dumps({"gbatch-done-0": "SUCCEEDED"}))
+
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=str(_failing_cancel_gcloud(gcloud, tmp_path)),
+        workdir=workdir,
+        api="cli",
+    )
+    job = await scheduler.create_job(0, ["echo", "0"])
+    await job.set_jid("gbatch-done-0")
+
+    await scheduler.kill_job(job)
+
+    calls = log_file.read_text(encoding="utf-8").splitlines()
+    assert not any(c.startswith("alpha batch jobs cancel") for c in calls)
+
+
+async def test_kill_running_jobs_continues_after_one_failure(workdir, monkeypatch):
+    """One failed kill is logged and the remaining RUNNING jobs are still killed."""
+    attempted = []
+
+    class FailingKillScheduler(GbatchScheduler):
+        async def kill_job(self, job):
+            attempted.append(job.index)
+            if job.index == 0:
+                raise RuntimeError("cancel failed for job 0")
+
+    scheduler = FailingKillScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud="/bin/true",
+        workdir=workdir,
+        api="cli",
+    )
+    jobs = []
+    for index in range(3):
+        job = await scheduler.create_job(index, ["echo", str(index)])
+        await job.set_jid(f"gbatch-kill-{index}")
+        await job.set_status(JobStatus.RUNNING)
+        jobs.append(job)
+
+    await scheduler.kill_running_jobs(jobs)
+
+    assert attempted == [0, 1, 2]
+    assert jobs[1]._status == JobStatus.FINISHED
+    assert jobs[2]._status == JobStatus.FINISHED
+
+
+async def test_terminal_job_skipping_cancel_reaches_finished(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """A terminal job whose cancel is skipped still transitions out of KILLING."""
+    monkeypatch.setenv(
+        "MOCK_GCLOUD_JOBS", json.dumps({"gbatch-finished-0": "SUCCEEDED"})
+    )
+
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=_failing_cancel_gcloud(gcloud, tmp_path),
+        workdir=workdir,
+        api="cli",
+    )
+    job = await scheduler.create_job(0, ["echo", "0"])
+    await job.set_jid("gbatch-finished-0")
+
+    await scheduler.kill_job_and_update_status(job)
+
+    assert await job.get_status(True) == JobStatus.FINISHED

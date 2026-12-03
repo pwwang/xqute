@@ -696,6 +696,17 @@ class GbatchScheduler(Scheduler):
         jid = await job.get_jid()
         if not jid:
             return
+        state = await self._api_client.get_job_state(  # type: ignore[union-attr]
+            str(jid)
+        )
+        if state in ("SUCCEEDED", "FAILED", "CANCELLED"):
+            logger.debug(
+                "/Sched-%s Job %r already in state %s; not cancelling.",
+                self.name,
+                job,
+                state,
+            )
+            return
         await self._api_client.cancel_job(  # type: ignore[union-attr]
             str(jid)
         )
