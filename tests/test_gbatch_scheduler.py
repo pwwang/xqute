@@ -1,19 +1,28 @@
 import asyncio
+import logging
 import os
 import json
+import shutil
 import stat
 import sys
 import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 from panpath import PanPath
 from pathlib import Path
 from unittest.mock import patch
 
 from xqute import Xqute
 from xqute.job import Job
+from xqute.schedulers import gbatch_scheduler as gbatch_mod
+from xqute.schedulers.gbatch_api import GBatchApiClient, GBatchApiError
+from xqute.schedulers.gbatch_cli import GBatchCliClient
 from xqute.schedulers.gbatch_scheduler import GbatchScheduler
 from xqute.defaults import JobStatus
+from xqute.utils import logger as xqute_logger
 
 from .conftest import BUCKET
+from .test_gbatch_api import BASE_PATH, LOCATION, PROJECT, DummyToken
 
 MOCKS = Path(__file__).parent / "mocks"
 
@@ -1588,3 +1597,602 @@ async def test_terminal_job_skipping_cancel_reaches_finished(
     await scheduler.kill_job_and_update_status(job)
 
     assert await job.get_status(True) == JobStatus.FINISHED
+
+
+async def test_api_auto_with_gcloud_selects_cli(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """api='auto' with explicit gcloud= selects CLI without building REST client."""
+    def forbid_rest():
+        raise AssertionError(
+            "REST client must not be built when gcloud= is passed with api='auto'"
+        )
+
+    monkeypatch.setattr(gbatch_mod, "_import_gbatch_api", forbid_rest)
+
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+
+    scheduler = GbatchScheduler(
+        project=PROJECT,
+        location=LOCATION,
+        gcloud=gcloud,
+        workdir=workdir,
+        api="auto",
+    )
+
+    job = await scheduler.create_job(0, ["echo", "1"])
+    assert scheduler._transport == "cli"
+    assert isinstance(scheduler._api_client, GBatchCliClient)
+    jid = await scheduler.submit_job(job)
+    assert jid.startswith("gbatch-")
+    calls = log_file.read_text(encoding="utf-8").splitlines()
+    assert any(c.startswith("batch jobs submit") for c in calls)
+
+
+async def test_api_rest_with_gcloud_still_selects_rest(gcloud, workdir):
+    """Explicit api='rest' overrides an explicit gcloud= path."""
+    async def handle_get(request: web.Request) -> web.Response:
+        return web.json_response(
+            {"error": {"code": 404, "message": "not found"}}, status=404
+        )
+
+    app = web.Application()
+    app.router.add_get(f"{BASE_PATH}/{{jid}}", handle_get)
+
+    async with TestServer(app) as server:
+        endpoint = str(server.make_url("")).rstrip("/")
+        scheduler = GbatchScheduler(
+            project=PROJECT,
+            location=LOCATION,
+            gcloud=gcloud,
+            workdir=workdir,
+            api="rest",
+        )
+        scheduler._api_client = GBatchApiClient(
+            PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
+        )
+        try:
+            await scheduler.post_init()
+            assert scheduler._transport == "rest"
+            assert scheduler._api_client is not None
+        finally:
+            await scheduler.cleanup()
+
+
+async def test_api_auto_falls_back_to_cli_on_initial_401(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """api='auto' resolves to CLI in post_init when the probe returns 401."""
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    http_calls = []
+
+    async def handle_401(request: web.Request) -> web.Response:
+        http_calls.append(request.match_info["jid"])
+        return web.json_response(
+            {"error": {"code": 401, "message": "Unauthenticated"}},
+            status=401,
+        )
+
+    app = web.Application()
+    app.router.add_get(f"{BASE_PATH}/{{jid}}", handle_401)
+
+    async with TestServer(app) as server:
+        endpoint = str(server.make_url("")).rstrip("/")
+        scheduler = GbatchScheduler(
+            project=PROJECT,
+            location=LOCATION,
+            workdir=workdir,
+            api="auto",
+        )
+        scheduler.gcloud = gcloud
+        scheduler._api_client = GBatchApiClient(
+            PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
+        )
+        try:
+            job = await scheduler.create_job(0, ["echo", "1"])
+            assert scheduler._transport == "cli"
+            assert isinstance(scheduler._api_client, GBatchCliClient)
+            assert http_calls == ["xqute-permission-probe"]
+
+            await job.set_jid("gbatch-abc-0")
+            status = await scheduler._get_job_status(job)
+            assert status == "RUNNING"
+            assert http_calls == ["xqute-permission-probe"]
+            calls = log_file.read_text(encoding="utf-8").splitlines()
+            assert any(c.startswith("batch jobs describe") for c in calls)
+        finally:
+            await scheduler.cleanup()
+
+
+async def test_missing_extra_and_invalid_api_mode(workdir, monkeypatch):
+    """api='rest' raises when extra missing; api='auto' resolves to CLI."""
+    def missing_deps():
+        raise ImportError("No module named 'aiohttp'")
+
+    monkeypatch.setattr(gbatch_mod, "_import_gbatch_api", missing_deps)
+
+    rest_sched = GbatchScheduler(
+        project=PROJECT,
+        location=LOCATION,
+        workdir=workdir,
+        api="rest",
+    )
+    with pytest.raises(ImportError, match="xqute\\[gcs\\]"):
+        await rest_sched.post_init()
+
+    auto_sched = GbatchScheduler(
+        project=PROJECT,
+        location=LOCATION,
+        workdir=workdir,
+        api="auto",
+    )
+    await auto_sched.post_init()
+    assert auto_sched._transport == "cli"
+    assert isinstance(auto_sched._api_client, GBatchCliClient)
+
+    with pytest.raises(ValueError, match="Invalid 'api' option"):
+        GbatchScheduler(
+            project=PROJECT,
+            location=LOCATION,
+            workdir=workdir,
+            api="bogus",
+        )
+
+
+async def test_api_auto_403_on_list_keeps_rest_when_get_succeeds(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """In api='auto', probe resolves to REST and 403 on list falls back to REST get."""
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    calls = []
+
+    async def handle_list(request: web.Request) -> web.Response:
+        calls.append("list")
+        return web.json_response(
+            {"error": {"code": 403, "message": "batch.jobs.list denied"}},
+            status=403,
+        )
+
+    async def handle_get(request: web.Request) -> web.Response:
+        jid = request.match_info["jid"]
+        if jid == "xqute-permission-probe":
+            calls.append("probe")
+            return web.json_response(
+                {"error": {"code": 404, "message": "not found"}}, status=404
+            )
+        calls.append("get")
+        return web.json_response(
+            {
+                "name": f"projects/{PROJECT}/locations/{LOCATION}/jobs/{jid}",
+                "status": {"state": "RUNNING"},
+            }
+        )
+
+    app = web.Application()
+    app.router.add_get(BASE_PATH, handle_list)
+    app.router.add_get(f"{BASE_PATH}/{{jid}}", handle_get)
+
+    async with TestServer(app) as server:
+        endpoint = str(server.make_url("")).rstrip("/")
+        scheduler = GbatchScheduler(
+            project=PROJECT,
+            location=LOCATION,
+            workdir=workdir,
+            api="auto",
+        )
+        scheduler.gcloud = gcloud
+        scheduler._api_client = GBatchApiClient(
+            PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
+        )
+        try:
+            job = await scheduler.create_job(0, ["echo", "0"])
+            assert scheduler._transport == "rest"
+            assert not hasattr(scheduler, "_rest_confirmed")
+            await job.set_jid("j-auto-0")
+            await job.set_status(JobStatus.SUBMITTED)
+
+            done = await scheduler.check_all_done([job], polling_counter=0)
+            assert done is False
+            assert calls == ["probe", "list", "get"]
+            assert scheduler._transport == "rest"
+            assert not log_file.exists()
+        finally:
+            await scheduler.cleanup()
+
+
+async def test_api_auto_falls_back_to_cli_on_initial_403(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """api='auto' resolves to CLI in post_init when the probe returns 403."""
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    http_calls = []
+
+    async def handle_403(request: web.Request) -> web.Response:
+        http_calls.append(request.match_info["jid"])
+        return web.json_response(
+            {"error": {"code": 403, "message": "Forbidden"}},
+            status=403,
+        )
+
+    app = web.Application()
+    app.router.add_get(f"{BASE_PATH}/{{jid}}", handle_403)
+
+    async with TestServer(app) as server:
+        endpoint = str(server.make_url("")).rstrip("/")
+        scheduler = GbatchScheduler(
+            project=PROJECT,
+            location=LOCATION,
+            workdir=workdir,
+            api="auto",
+        )
+        scheduler.gcloud = gcloud
+        scheduler._api_client = GBatchApiClient(
+            PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
+        )
+        try:
+            job = await scheduler.create_job(0, ["echo", "1"])
+            assert scheduler._transport == "cli"
+            assert isinstance(scheduler._api_client, GBatchCliClient)
+            assert http_calls == ["xqute-permission-probe"]
+
+            await job.set_jid("gbatch-abc-0")
+            status = await scheduler._get_job_status(job)
+            assert status == "RUNNING"
+            assert http_calls == ["xqute-permission-probe"]
+            calls = log_file.read_text(encoding="utf-8").splitlines()
+            assert any(c.startswith("batch jobs describe") for c in calls)
+        finally:
+            await scheduler.cleanup()
+
+
+async def test_api_auto_resolves_to_rest_with_single_probe(
+    workdir, monkeypatch, caplog
+):
+    """auto with extra present and no gcloud= resolves to rest with 1 probe."""
+    probe_calls = []
+
+    async def handle_get(request: web.Request) -> web.Response:
+        probe_calls.append(request.match_info["jid"])
+        return web.json_response(
+            {"error": {"code": 404, "message": "not found"}}, status=404
+        )
+
+    app = web.Application()
+    app.router.add_get(f"{BASE_PATH}/{{jid}}", handle_get)
+
+    async with TestServer(app) as server:
+        endpoint = str(server.make_url("")).rstrip("/")
+
+        def make_client(project: str, location: str) -> GBatchApiClient:
+            return GBatchApiClient(
+                project, location, endpoint=endpoint, token=DummyToken()
+            )
+
+        monkeypatch.setattr(
+            gbatch_mod, "_import_gbatch_api", lambda: (make_client, GBatchApiError)
+        )
+        scheduler = GbatchScheduler(
+            project=PROJECT,
+            location=LOCATION,
+            workdir=workdir,
+            api="auto",
+        )
+        assert scheduler._transport is None
+        assert scheduler.api == "auto"
+        try:
+            with caplog.at_level(logging.INFO, logger=xqute_logger.name):
+                await scheduler.post_init()
+                await scheduler.post_init()
+
+            assert scheduler._transport == "rest"
+            assert scheduler.api == "auto"
+            assert probe_calls == ["xqute-permission-probe"]
+            resolved_logs = [
+                rec.getMessage()
+                for rec in caplog.records
+                if rec.levelno == logging.INFO and "Resolved transport:" in rec.message
+            ]
+            assert len(resolved_logs) == 1
+            assert "rest" in resolved_logs[0]
+        finally:
+            await scheduler.cleanup()
+
+
+async def test_rest_401_on_later_submit_raises_without_spawning_gcloud(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """After resolving to rest, a later 401 on submit_job raises with zero gcloud."""
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    requests_seen = []
+
+    async def handle_get(request: web.Request) -> web.Response:
+        requests_seen.append(("GET", request.match_info["jid"]))
+        return web.json_response(
+            {"error": {"code": 404, "message": "not found"}}, status=404
+        )
+
+    async def handle_delete(request: web.Request) -> web.Response:
+        requests_seen.append(("DELETE", request.match_info["jid"]))
+        return web.json_response(
+            {"error": {"code": 404, "message": "not found"}}, status=404
+        )
+
+    async def handle_submit(request: web.Request) -> web.Response:
+        requests_seen.append(("POST", request.query.get("jobId")))
+        return web.json_response(
+            {"error": {"code": 401, "message": "Token revoked"}},
+            status=401,
+        )
+
+    app = web.Application()
+    app.router.add_get(f"{BASE_PATH}/{{jid}}", handle_get)
+    app.router.add_delete(f"{BASE_PATH}/{{jid}}", handle_delete)
+    app.router.add_post(BASE_PATH, handle_submit)
+
+    async with TestServer(app) as server:
+        endpoint = str(server.make_url("")).rstrip("/")
+        scheduler = GbatchScheduler(
+            project=PROJECT,
+            location=LOCATION,
+            workdir=workdir,
+            api="auto",
+        )
+        scheduler.gcloud = gcloud
+        scheduler._api_client = GBatchApiClient(
+            PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
+        )
+        try:
+            job = await scheduler.create_job(0, ["echo", "hello"])
+            assert scheduler._transport == "rest"
+
+            with pytest.raises(GBatchApiError) as exc_info:
+                await scheduler.submit_job(job)
+
+            assert exc_info.value.status == 401
+            assert scheduler._transport == "rest"
+            assert ("GET", "xqute-permission-probe") in requests_seen
+            assert any(method == "POST" for method, _ in requests_seen)
+            assert not log_file.exists()
+        finally:
+            await scheduler.cleanup()
+
+
+async def test_api_auto_probe_403_resolves_to_cli_with_no_further_http(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """auto with probe returning 403 resolves to cli and makes no further HTTP calls."""
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    monkeypatch.setenv(
+        "MOCK_GCLOUD_JOBS", json.dumps({"gbatch-probe403-0": "RUNNING"})
+    )
+    http_calls = []
+
+    async def handle_any(request: web.Request) -> web.Response:
+        http_calls.append((request.method, request.path))
+        return web.json_response(
+            {"error": {"code": 403, "message": "Forbidden"}},
+            status=403,
+        )
+
+    app = web.Application()
+    app.router.add_route("*", BASE_PATH, handle_any)
+    app.router.add_route("*", f"{BASE_PATH}/{{tail:.*}}", handle_any)
+
+    async with TestServer(app) as server:
+        endpoint = str(server.make_url("")).rstrip("/")
+        scheduler = GbatchScheduler(
+            project=PROJECT,
+            location=LOCATION,
+            workdir=workdir,
+            api="auto",
+        )
+        scheduler.gcloud = gcloud
+        scheduler._api_client = GBatchApiClient(
+            PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
+        )
+        try:
+            job = await scheduler.create_job(0, ["echo", "0"])
+            assert scheduler._transport == "cli"
+            assert scheduler.api == "auto"
+            assert isinstance(scheduler._api_client, GBatchCliClient)
+            assert http_calls == [("GET", f"{BASE_PATH}/xqute-permission-probe")]
+
+            await job.set_jid("gbatch-probe403-0")
+            await job.set_status(JobStatus.SUBMITTED)
+            done = await scheduler.check_all_done([job], polling_counter=0)
+            assert done is False
+            assert await scheduler._get_job_status(job) == "RUNNING"
+            assert http_calls == [("GET", f"{BASE_PATH}/xqute-permission-probe")]
+
+            cli_calls = log_file.read_text(encoding="utf-8").splitlines()
+            assert any(c.startswith("batch jobs list") for c in cli_calls)
+            assert any(c.startswith("batch jobs describe") for c in cli_calls)
+        finally:
+            await scheduler.cleanup()
+
+
+async def test_api_rest_probe_failure_raises_and_never_touches_cli(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """api='rest' raises when the probe fails and never touches the gcloud CLI."""
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+
+    async def handle_403(request: web.Request) -> web.Response:
+        return web.json_response(
+            {"error": {"code": 403, "message": "Forbidden"}},
+            status=403,
+        )
+
+    app = web.Application()
+    app.router.add_get(f"{BASE_PATH}/{{jid}}", handle_403)
+
+    async with TestServer(app) as server:
+        endpoint = str(server.make_url("")).rstrip("/")
+        scheduler = GbatchScheduler(
+            project=PROJECT,
+            location=LOCATION,
+            gcloud=gcloud,
+            workdir=workdir,
+            api="rest",
+        )
+        scheduler._api_client = GBatchApiClient(
+            PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
+        )
+        try:
+            with pytest.raises(GBatchApiError) as exc_info:
+                await scheduler.post_init()
+
+            assert exc_info.value.status == 403
+            assert scheduler._transport is None
+            assert scheduler._api_client is None
+            assert not log_file.exists()
+        finally:
+            await scheduler.cleanup()
+
+
+async def test_api_rest_zero_gcloud_across_sweep_including_failed_list(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """api='rest' makes zero gcloud calls across check_all_done even if list fails."""
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    http_calls = []
+
+    async def handle_list(request: web.Request) -> web.Response:
+        http_calls.append(("list", request.path))
+        return web.json_response(
+            {"error": {"code": 403, "message": "batch.jobs.list denied"}},
+            status=403,
+        )
+
+    async def handle_get(request: web.Request) -> web.Response:
+        jid = request.match_info["jid"]
+        http_calls.append(("get", jid))
+        if jid == "xqute-permission-probe":
+            return web.json_response(
+                {"error": {"code": 404, "message": "not found"}}, status=404
+            )
+        return web.json_response(
+            {
+                "name": f"projects/{PROJECT}/locations/{LOCATION}/jobs/{jid}",
+                "status": {"state": "FAILED"},
+            }
+        )
+
+    app = web.Application()
+    app.router.add_get(BASE_PATH, handle_list)
+    app.router.add_get(f"{BASE_PATH}/{{jid}}", handle_get)
+
+    async with TestServer(app) as server:
+        endpoint = str(server.make_url("")).rstrip("/")
+        scheduler = GbatchScheduler(
+            project=PROJECT,
+            location=LOCATION,
+            gcloud=gcloud,
+            workdir=workdir,
+            api="rest",
+        )
+        scheduler._api_client = GBatchApiClient(
+            PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
+        )
+        try:
+            job = await scheduler.create_job(0, ["echo", "0"])
+            assert scheduler._transport == "rest"
+            await job.set_jid("j-rest-sweep-0")
+            await job.set_status(JobStatus.SUBMITTED)
+
+            done = await scheduler.check_all_done([job], polling_counter=0)
+            assert done is True
+            assert job._status == JobStatus.FAILED
+            assert http_calls == [
+                ("get", "xqute-permission-probe"),
+                ("list", BASE_PATH),
+                ("get", "j-rest-sweep-0"),
+            ]
+            assert not log_file.exists()
+        finally:
+            await scheduler.cleanup()
+
+
+async def test_api_auto_probe_403_without_gcloud_raises_both_failures(
+    workdir, monkeypatch
+):
+    """auto raises naming both REST and CLI failures when 403 and gcloud is missing."""
+    monkeypatch.setattr(shutil, "which", lambda _cmd: None)
+
+    async def handle_403(request: web.Request) -> web.Response:
+        return web.json_response(
+            {"error": {"code": 403, "message": "Permission denied"}},
+            status=403,
+        )
+
+    app = web.Application()
+    app.router.add_get(f"{BASE_PATH}/{{jid}}", handle_403)
+
+    async with TestServer(app) as server:
+        endpoint = str(server.make_url("")).rstrip("/")
+        scheduler = GbatchScheduler(
+            project=PROJECT,
+            location=LOCATION,
+            workdir=workdir,
+            api="auto",
+        )
+        scheduler._api_client = GBatchApiClient(
+            PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
+        )
+        try:
+            with pytest.raises(RuntimeError) as exc_info:
+                await scheduler.post_init()
+
+            msg = str(exc_info.value)
+            assert "403" in msg
+            assert "Permission denied" in msg
+            assert "gcloud" in msg
+            assert scheduler._api_client is None
+        finally:
+            await scheduler.cleanup()
+
+
+async def test_api_auto_probe_500_raises_without_cli_fallback(
+    gcloud, workdir, monkeypatch
+):
+    """auto raises non-401/403 probe errors instead of falling back to CLI."""
+    monkeypatch.setattr(GBatchApiClient, "_RETRY_BASE_DELAY", 0.0)
+
+    async def handle_500(request: web.Request) -> web.Response:
+        return web.json_response(
+            {"error": {"code": 500, "message": "Internal error"}},
+            status=500,
+        )
+
+    app = web.Application()
+    app.router.add_get(f"{BASE_PATH}/{{jid}}", handle_500)
+
+    async with TestServer(app) as server:
+        endpoint = str(server.make_url("")).rstrip("/")
+        scheduler = GbatchScheduler(
+            project=PROJECT,
+            location=LOCATION,
+            workdir=workdir,
+            api="auto",
+        )
+        scheduler.gcloud = gcloud
+        scheduler._api_client = GBatchApiClient(
+            PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
+        )
+        try:
+            with pytest.raises(GBatchApiError) as exc_info:
+                await scheduler.post_init()
+
+            assert exc_info.value.status == 500
+            assert scheduler._transport is None
+            assert scheduler._api_client is None
+        finally:
+            await scheduler.cleanup()

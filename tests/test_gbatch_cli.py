@@ -12,6 +12,7 @@ import pytest
 from panpath import PanPath
 
 from xqute.defaults import JobStatus
+from xqute.schedulers import gbatch_scheduler as gbatch_mod
 from xqute.schedulers.gbatch_cli import GBatchCliClient, GBatchCliError
 from xqute.schedulers.gbatch_transport import GBatchTransportError
 from xqute.schedulers.gbatch_scheduler import GbatchScheduler
@@ -417,3 +418,79 @@ async def test_scheduler_cli_kill_and_delete_propagate_batch_cli_error(
     with pytest.raises(GBatchCliError) as exc_info:
         await scheduler._delete_job(job)
     assert exc_info.value.returncode == 2
+
+
+async def test_api_cli_uses_mock_gcloud_and_never_builds_rest_client(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """api='cli' uses mock gcloud and never imports/builds GBatchApiClient."""
+    def forbid_rest():
+        raise AssertionError("REST client must not be built when api='cli'")
+
+    monkeypatch.setattr(gbatch_mod, "_import_gbatch_api", forbid_rest)
+
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    monkeypatch.setenv(
+        "MOCK_GCLOUD_JOBS", json.dumps({"gbatch-cli-0": "RUNNING"})
+    )
+
+    scheduler = GbatchScheduler(
+        project=PROJECT,
+        location=LOCATION,
+        gcloud=gcloud,
+        workdir=workdir,
+        api="cli",
+    )
+
+    job = await scheduler.create_job(0, ["echo", "1"])
+    assert scheduler._transport == "cli"
+    assert isinstance(scheduler._api_client, GBatchCliClient)
+    jid = await scheduler.submit_job(job)
+    assert jid.startswith("gbatch-")
+
+    await job.set_jid("gbatch-cli-0")
+    await job.set_status(JobStatus.SUBMITTED)
+    states = await scheduler.prefetch_job_states([job], polling_counter=0)
+    assert states == {0: "RUNNING"}
+
+    calls = log_file.read_text(encoding="utf-8").splitlines()
+    assert any(c.startswith("batch jobs submit") for c in calls)
+    assert any(c.startswith("batch jobs list") for c in calls)
+
+
+async def test_api_cli_builds_no_rest_client_and_zero_http_across_sweep(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """api='cli' builds no REST client and makes zero HTTP calls across a sweep."""
+    def forbid_rest():
+        raise AssertionError("REST client must not be imported/built for api='cli'")
+
+    monkeypatch.setattr(gbatch_mod, "_import_gbatch_api", forbid_rest)
+
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    monkeypatch.setenv(
+        "MOCK_GCLOUD_JOBS", json.dumps({"gbatch-cli-sweep-0": "SCHEDULED"})
+    )
+
+    scheduler = GbatchScheduler(
+        project=PROJECT,
+        location=LOCATION,
+        gcloud=gcloud,
+        workdir=workdir,
+        api="cli",
+    )
+    assert scheduler._transport is None
+
+    job = await scheduler.create_job(0, ["echo", "0"])
+    assert scheduler._transport == "cli"
+    assert isinstance(scheduler._api_client, GBatchCliClient)
+
+    await job.set_jid("gbatch-cli-sweep-0")
+    await job.set_status(JobStatus.SUBMITTED)
+    done = await scheduler.check_all_done([job], polling_counter=0)
+
+    assert done is False
+    calls = log_file.read_text(encoding="utf-8").splitlines()
+    assert any(c.startswith("batch jobs list") for c in calls)
