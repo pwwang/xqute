@@ -8,6 +8,7 @@ from panpath import PanPath
 from pathlib import Path
 from unittest.mock import patch
 
+from xqute import Xqute
 from xqute.job import Job
 from xqute.schedulers.gbatch_scheduler import GbatchScheduler
 from xqute.defaults import JobStatus
@@ -1429,3 +1430,67 @@ async def test_prefetch_statuses_respects_concurrency_limit(
     assert max_in_flight <= limit
     if limit > 1:
         assert max_in_flight == limit
+
+
+async def _finish_job_after_submission(job: Job) -> None:
+    """Simulate a Batch job that completes as soon as it is submitted."""
+    while job._status not in (JobStatus.FINISHED, JobStatus.FAILED):
+        if (
+            job._status == JobStatus.SUBMITTED
+            and await job._read_status_file() == JobStatus.SUBMITTED
+        ):
+            await job.status_file.a_write_text(str(JobStatus.FINISHED))
+            return
+        await asyncio.sleep(0.01)
+
+
+async def test_xqute_reuses_gbatch_cli_transport_across_runs(
+    gcloud, workdir, monkeypatch
+):
+    """A second run on the same Xqute object still has a usable CLI client."""
+    xqute = Xqute(
+        "gbatch",
+        workdir=workdir,
+        scheduler_opts={
+            "project": "test-project",
+            "location": "us-central1",
+            "gcloud": gcloud,
+            "api": "cli",
+        },
+    )
+
+    # Skip gcloud submission so run 2 reaches the client-backed status poll.
+    async def submit_job(self, job):
+        return f"gbatch-test-{job.index}"
+
+    monkeypatch.setattr(GbatchScheduler, "submit_job", submit_job)
+
+    for cmd in (["echo", "1"], ["echo", "2"]):
+        # run 1 ends the polling loop; reset so run 2 polls as well.
+        xqute._cancelling = False
+        await xqute.feed(cmd)
+        job = xqute.jobs[-1]
+        finisher = asyncio.create_task(_finish_job_after_submission(job))
+        await asyncio.wait_for(xqute.run_until_complete(), timeout=10)
+        await finisher
+
+        assert job._status == JobStatus.FINISHED, await job.stderr_file.a_read_text()
+        assert xqute.scheduler._transport == "cli"
+
+
+async def test_gbatch_cleanup_is_idempotent_and_client_reusable(gcloud, workdir):
+    """cleanup() can run repeatedly and leaves the transport callable."""
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=gcloud,
+        workdir=workdir,
+        api="cli",
+    )
+    await scheduler.post_init()
+
+    await scheduler.cleanup()
+    await scheduler.cleanup()
+
+    assert scheduler._api_client is not None
+    assert await scheduler._api_client.list_job_states() == {}
