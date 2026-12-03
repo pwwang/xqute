@@ -12,8 +12,8 @@ import pytest
 from panpath import PanPath
 
 from xqute.defaults import JobStatus
-from xqute.schedulers.batch_cli import BatchCliClient, BatchCliError
-from xqute.schedulers.batch_transport import BatchTransportError
+from xqute.schedulers.gbatch_cli import BatchCliClient, BatchCliError
+from xqute.schedulers.gbatch_transport import BatchTransportError
 from xqute.schedulers.gbatch_scheduler import GbatchScheduler
 
 from .conftest import BUCKET

@@ -20,8 +20,8 @@ from panpath import PanPath
 
 from xqute.defaults import JobStatus
 from xqute.schedulers import gbatch_scheduler as gbatch_mod
-from xqute.schedulers.batch_api import BatchApiClient, BatchApiError
-from xqute.schedulers.batch_cli import BatchCliClient
+from xqute.schedulers.gbatch_api import BatchApiClient, BatchApiError
+from xqute.schedulers.gbatch_cli import BatchCliClient
 from xqute.schedulers.gbatch_scheduler import GbatchScheduler
 from xqute.utils import logger as xqute_logger
 
@@ -362,7 +362,7 @@ async def test_api_cli_uses_mock_gcloud_and_never_builds_rest_client(
     def forbid_rest():
         raise AssertionError("REST client must not be built when api='cli'")
 
-    monkeypatch.setattr(gbatch_mod, "_import_batch_api", forbid_rest)
+    monkeypatch.setattr(gbatch_mod, "_import_gbatch_api", forbid_rest)
 
     log_file = tmp_path / "gcloud.log"
     monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
@@ -403,7 +403,7 @@ async def test_api_auto_with_gcloud_selects_cli(
             "REST client must not be built when gcloud= is passed with api='auto'"
         )
 
-    monkeypatch.setattr(gbatch_mod, "_import_batch_api", forbid_rest)
+    monkeypatch.setattr(gbatch_mod, "_import_gbatch_api", forbid_rest)
 
     log_file = tmp_path / "gcloud.log"
     monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
@@ -595,7 +595,7 @@ async def test_missing_extra_and_invalid_api_mode(workdir, monkeypatch):
     def missing_deps():
         raise ImportError("No module named 'aiohttp'")
 
-    monkeypatch.setattr(gbatch_mod, "_import_batch_api", missing_deps)
+    monkeypatch.setattr(gbatch_mod, "_import_gbatch_api", missing_deps)
 
     rest_sched = GbatchScheduler(
         project=PROJECT,
@@ -628,7 +628,7 @@ async def test_missing_extra_and_invalid_api_mode(workdir, monkeypatch):
 def test_batch_api_importable_without_gcs_extra(monkeypatch):
     """The module imports without optional deps and reports why it is unusable."""
     blocked = ("aiohttp", "gcloud.aio.auth")
-    mod_name = "xqute.schedulers.batch_api"
+    mod_name = "xqute.schedulers.gbatch_api"
     real_import = builtins.__import__
 
     def block_optional_deps(name, *args, **kwargs):
@@ -838,7 +838,7 @@ async def test_api_auto_resolves_to_rest_with_single_probe(
             )
 
         monkeypatch.setattr(
-            gbatch_mod, "_import_batch_api", lambda: (make_client, BatchApiError)
+            gbatch_mod, "_import_gbatch_api", lambda: (make_client, BatchApiError)
         )
         scheduler = GbatchScheduler(
             project=PROJECT,
@@ -1029,7 +1029,7 @@ async def test_api_cli_builds_no_rest_client_and_zero_http_across_sweep(
     def forbid_rest():
         raise AssertionError("REST client must not be imported/built for api='cli'")
 
-    monkeypatch.setattr(gbatch_mod, "_import_batch_api", forbid_rest)
+    monkeypatch.setattr(gbatch_mod, "_import_gbatch_api", forbid_rest)
 
     log_file = tmp_path / "gcloud.log"
     monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))

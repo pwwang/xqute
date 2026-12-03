@@ -22,18 +22,18 @@ from ..defaults import (
 )
 from ..utils import logger, sanitize_mounts
 from ..path import SpecPath
-from .batch_cli import BatchCliClient
-from .batch_transport import BatchTransport, BatchTransportError
+from .gbatch_cli import BatchCliClient
+from .gbatch_transport import BatchTransport, BatchTransportError
 
 JOBNAME_PREFIX_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9-]{0,47}$")
 _VALID_API_MODES = ("auto", "rest", "cli")
 _TRANSPORT_PROBE_JOB_ID = "xqute-permission-probe"
 
 
-def _import_batch_api():
+def _import_gbatch_api():
     import aiohttp  # noqa: F401
     from gcloud.aio.auth import Token  # noqa: F401
-    from .batch_api import BatchApiClient, BatchApiError
+    from .gbatch_api import BatchApiClient, BatchApiError
 
     return BatchApiClient, BatchApiError
 
@@ -512,7 +512,7 @@ class GbatchScheduler(Scheduler):
         self._api_client = None
         if rest is None:
             try:
-                client_cls, _ = _import_batch_api()
+                client_cls, _ = _import_gbatch_api()
             except ImportError as exc:
                 if self.api == "rest":
                     raise ImportError(
@@ -533,7 +533,7 @@ class GbatchScheduler(Scheduler):
                 return
             rest = client_cls(self.project, self.location)
 
-        from .batch_api import BatchApiError
+        from .gbatch_api import BatchApiError
 
         try:
             await rest.get_job(_TRANSPORT_PROBE_JOB_ID)  # type: ignore[attr-defined]

@@ -7,7 +7,7 @@ import json
 from typing import Any
 from urllib.parse import quote
 
-from .batch_transport import BatchTransportError
+from .gbatch_transport import BatchTransportError
 
 try:
     import aiohttp

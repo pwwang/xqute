@@ -10,7 +10,7 @@ import tempfile
 from typing import Any
 
 from ..utils import close_subprocess
-from .batch_transport import BatchTransport, BatchTransportError
+from .gbatch_transport import BatchTransport, BatchTransportError
 
 _STATE_RE = re.compile(r"state: (.+)")
 
