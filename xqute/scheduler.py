@@ -207,6 +207,14 @@ class Scheduler(ABC):
                 )
                 await job.set_jid(await self.submit_job(job))
             except Exception as exc:
+                logger.error(
+                    "/Job-%s Failed to submit to scheduler '%s': %s\n"
+                    "Full traceback written to: %s",
+                    job.index,
+                    self.name,
+                    exc,
+                    job.stderr_file,
+                )
                 exception = RuntimeError(f"Failed to submit job: {exc}")
                 exception.__traceback__ = exc.__traceback__
             else:
