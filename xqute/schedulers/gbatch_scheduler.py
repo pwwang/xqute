@@ -664,9 +664,8 @@ class GbatchScheduler(Scheduler):
 
         jid = await job.get_jid()
         if jid:
-            await self._api_client.delete_job(  # type: ignore[union-attr]
-                str(jid)
-            )
+            client = await self._client()
+            await client.delete_job(str(jid))
 
         status = await self._get_job_status(job)
         while status == "DELETION_IN_PROGRESS":  # pragma: no cover
@@ -688,17 +687,15 @@ class GbatchScheduler(Scheduler):
 
         conf_file = await self.job_config_file(job)
         job_dict = json.loads(await conf_file.mounted.a_read_text())
-        return await self._api_client.submit_job(  # type: ignore[union-attr]
-            jid, job_dict
-        )
+        client = await self._client()
+        return await client.submit_job(jid, job_dict)
 
     async def kill_job(self, job: Job):
         jid = await job.get_jid()
         if not jid:
             return
-        state = await self._api_client.get_job_state(  # type: ignore[union-attr]
-            str(jid)
-        )
+        client = await self._client()
+        state = await client.get_job_state(str(jid))
         if state in ("SUCCEEDED", "FAILED", "CANCELLED"):
             logger.debug(
                 "/Sched-%s Job %r already in state %s; not cancelling.",
@@ -707,9 +704,23 @@ class GbatchScheduler(Scheduler):
                 state,
             )
             return
-        await self._api_client.cancel_job(  # type: ignore[union-attr]
-            str(jid)
-        )
+        client = await self._client()
+        await client.cancel_job(str(jid))
+
+    async def _client(self) -> GBatchTransport:
+        """The resolved Batch transport client, resolving it if needed.
+
+        ``post_init`` resolves the transport once, but a subclass may override
+        ``post_init`` without calling ``super()``. Resolving lazily here keeps
+        every client call site safe in that case.
+        """
+        if self._api_client is None:
+            await self._resolve_transport()
+        if self._api_client is None:  # pragma: no cover - defensive
+            raise GBatchTransportError(
+                "No Batch transport available: transport resolution failed."
+            )
+        return self._api_client
 
     async def _get_job_status(self, job: Job) -> str:
         if not await job.jid_file.a_is_file():
@@ -717,9 +728,8 @@ class GbatchScheduler(Scheduler):
 
         # Do not rely on _jid, as it can be a obolete job.
         jid = (await job.jid_file.a_read_text()).strip()
-        return await self._api_client.get_job_state(  # type: ignore[union-attr]
-            jid
-        )
+        client = await self._client()
+        return await client.get_job_state(jid)
 
     async def prefetch_statuses(
         self,
@@ -768,7 +778,7 @@ class GbatchScheduler(Scheduler):
 
         try:
             by_jid = (
-                await self._api_client.list_job_states()  # type: ignore[union-attr]
+                await (await self._client()).list_job_states()
             )
         except GBatchTransportError as exc:
             logger.warning(
