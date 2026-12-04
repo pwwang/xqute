@@ -7,7 +7,7 @@ from .utils import logger
 from .job import Job
 from .scheduler import Scheduler
 
-__version__ = "2.3.0"
+__version__ = "2.3.1"
 
 __all__ = [
     "Xqute",
