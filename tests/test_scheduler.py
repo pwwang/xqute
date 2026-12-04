@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from xqute.defaults import JobStatus
 from xqute.job import Job
 from xqute.scheduler import Scheduler
@@ -76,3 +78,31 @@ async def test_read_status_file_skips_is_file_probe(tmp_path, monkeypatch):
 
     await job.status_file.a_write_text(str(JobStatus.RUNNING))
     assert await job._read_status_file() == JobStatus.RUNNING
+
+
+async def test_submit_job_failure_is_logged(tmp_path, caplog):
+    """A failed submission is reported on the logger, not just in stderr."""
+
+    class FailingSubmitScheduler(LocalScheduler):
+        async def submit_job(self, job):
+            raise RuntimeError("sbatch: unrecognized option '--project=foo'")
+
+    scheduler = FailingSubmitScheduler(workdir=tmp_path)
+    job = await scheduler.create_job(0, ["echo", "1"])
+
+    with caplog.at_level(logging.ERROR, logger="XQUTE"):
+        await scheduler.submit_job_and_update_status(job)
+
+    assert job._status == JobStatus.FAILED
+    assert await job.get_rc() == -2
+    assert "Failed to submit job" in await job.stderr_file.a_read_text()
+
+    error_messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.ERROR
+        and "Failed to submit to scheduler" in record.getMessage()
+    ]
+    assert len(error_messages) == 1
+    assert "unrecognized option" in error_messages[0]
+    assert str(job.stderr_file) in error_messages[0]
