@@ -5,6 +5,7 @@ import json
 import shutil
 import stat
 import sys
+import time
 import aiohttp
 import pytest
 from aiohttp import web
@@ -17,7 +18,7 @@ from xqute import Xqute
 from xqute.job import Job
 from xqute.schedulers import gbatch_scheduler as gbatch_mod
 from xqute.schedulers.gbatch_api import GBatchApiClient, GBatchApiError
-from xqute.schedulers.gbatch_cli import GBatchCliClient
+from xqute.schedulers.gbatch_cli import GBatchCliClient, GBatchCliError
 from xqute.schedulers.gbatch_scheduler import GbatchScheduler
 from xqute.defaults import JobStatus
 from xqute.utils import logger as xqute_logger
@@ -1709,15 +1710,18 @@ async def test_api_auto_falls_back_to_cli_on_initial_401(
             assert status == "RUNNING"
             assert http_calls == ["xqute-permission-probe"]
             calls = log_file.read_text(encoding="utf-8").splitlines()
+            assert calls.count("auth print-access-token") == 1
             assert any(c.startswith("batch jobs describe") for c in calls)
         finally:
             await scheduler.cleanup()
 
 
 async def test_api_auto_falls_back_to_cli_when_adc_unreachable(
-    gcloud, workdir, monkeypatch, caplog
+    gcloud, workdir, monkeypatch, caplog, tmp_path
 ):
     """api='auto' resolves to CLI when ADC cannot be obtained, warning about it."""
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
     monkeypatch.setattr(shutil, "which", lambda _cmd: gcloud)
     rest = GBatchApiClient(PROJECT, LOCATION, token=_UnreachableAdcToken())
 
@@ -1737,6 +1741,8 @@ async def test_api_auto_falls_back_to_cli_when_adc_unreachable(
         assert isinstance(scheduler._api_client, GBatchCliClient)
         # The failed REST client is closed instead of leaked.
         assert rest._session is None
+        calls = log_file.read_text(encoding="utf-8").splitlines()
+        assert calls == ["auth print-access-token"]
         warnings = [
             rec.getMessage()
             for rec in caplog.records
@@ -1746,6 +1752,76 @@ async def test_api_auto_falls_back_to_cli_when_adc_unreachable(
         assert len(warnings) == 1
     finally:
         await scheduler.cleanup()
+
+
+async def test_api_auto_adc_unreachable_but_gcloud_unauthenticated_raises(
+    gcloud, workdir, monkeypatch
+):
+    """auto reports both the ADC failure and gcloud's missing-account diagnostic."""
+    monkeypatch.setattr(shutil, "which", lambda _cmd: gcloud)
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "auth")
+    rest = GBatchApiClient(PROJECT, LOCATION, token=_UnreachableAdcToken())
+
+    scheduler = GbatchScheduler(
+        project=PROJECT,
+        location=LOCATION,
+        workdir=workdir,
+        api="auto",
+    )
+    scheduler.gcloud = gcloud
+    scheduler._api_client = rest
+    try:
+        with pytest.raises(RuntimeError) as exc_info:
+            await scheduler.post_init()
+
+        msg = str(exc_info.value)
+        assert "Application Default Credentials" in msg
+        assert "Cannot connect to the GCE metadata server" in msg
+        assert "You do not currently have an active account selected" in msg
+        assert "not usable" in msg
+        assert scheduler._transport is None
+        assert scheduler._api_client is None
+        assert rest._session is None
+    finally:
+        await scheduler.cleanup()
+
+
+async def test_check_auth_timeout_raises(tmp_path):
+    """A non-responsive gcloud is reported as a timeout, not left running."""
+    slow_gcloud = tmp_path / "gcloud_slow"
+    slow_gcloud.write_text("#!/bin/sh\nexec sleep 5\n", encoding="utf-8")
+    slow_gcloud.chmod(slow_gcloud.stat().st_mode | stat.S_IEXEC)
+
+    client = GBatchCliClient(str(slow_gcloud), PROJECT, LOCATION)
+    start = time.monotonic()
+    with pytest.raises(GBatchCliError, match="timed out"):
+        await client.check_auth(timeout=0.1)
+    assert time.monotonic() - start < 2
+
+
+async def test_api_cli_does_not_probe_auth(gcloud, workdir, tmp_path, monkeypatch):
+    """Explicit api='cli' stays unconditional even when the CLI cannot mint a token."""
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "auth")
+
+    scheduler = GbatchScheduler(
+        project=PROJECT,
+        location=LOCATION,
+        gcloud=gcloud,
+        workdir=workdir,
+        api="cli",
+    )
+    await scheduler.post_init()
+
+    assert scheduler._transport == "cli"
+    assert isinstance(scheduler._api_client, GBatchCliClient)
+    calls = (
+        log_file.read_text(encoding="utf-8").splitlines()
+        if log_file.exists()
+        else []
+    )
+    assert not any(c.startswith("auth ") for c in calls)
 
 
 async def test_api_auto_adc_unreachable_without_gcloud_raises(
@@ -1941,6 +2017,7 @@ async def test_api_auto_falls_back_to_cli_on_initial_403(
             assert status == "RUNNING"
             assert http_calls == ["xqute-permission-probe"]
             calls = log_file.read_text(encoding="utf-8").splitlines()
+            assert calls.count("auth print-access-token") == 1
             assert any(c.startswith("batch jobs describe") for c in calls)
         finally:
             await scheduler.cleanup()

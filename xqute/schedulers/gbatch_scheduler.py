@@ -22,12 +22,13 @@ from ..defaults import (
 )
 from ..utils import logger, sanitize_mounts
 from ..path import SpecPath
-from .gbatch_cli import GBatchCliClient
+from .gbatch_cli import GBatchCliClient, GBatchCliError
 from .gbatch_transport import GBatchTransport, GBatchTransportError
 
 JOBNAME_PREFIX_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9-]{0,47}$")
 _VALID_API_MODES = ("auto", "rest", "cli")
 _TRANSPORT_PROBE_JOB_ID = "xqute-permission-probe"
+_CLI_AUTH_PROBE_TIMEOUT = 30.0
 
 
 def _import_gbatch_api():
@@ -121,13 +122,17 @@ class GbatchScheduler(Scheduler):
                on Google Cloud — and ``gcloud`` is resolvable on ``PATH``.
 
             In both fallbacks the switch is logged: HTTP 401/403 at INFO,
-            an unreachable ADC at WARNING. Because the REST transport (ADC)
-            and the CLI transport (``gcloud``'s own account) authenticate
-            through independent chains, falling back means the run uses the
-            ``gcloud`` identity instead of the ADC one. If ``gcloud`` is not on
-            ``PATH`` the failure is reported as a ``RuntimeError`` naming both
-            problems, rather than a raw transport exception. ``"rest"`` and
-            ``"cli"`` pin the transport and never fall back.
+            an unreachable ADC at WARNING. Each fallback verifies the CLI with
+            one ``gcloud auth print-access-token`` invocation; if it fails, the
+            error names both the original failure and gcloud's own diagnostic,
+            so an installed but unauthenticated CLI cannot silently become a
+            transport that hangs. Because the REST transport (ADC) and the CLI
+            transport (``gcloud``'s own account) authenticate through independent
+            chains, falling back means the run uses the ``gcloud`` identity
+            instead of the ADC one. If ``gcloud`` is not on ``PATH`` the failure
+            is reported as a ``RuntimeError`` naming both problems, rather than
+            a raw transport exception. ``"rest"`` and ``"cli"`` pin the
+            transport and never fall back; explicit ``"cli"`` is not probed.
         *args, **kwargs: Other arguments passed to base Scheduler class
     """  # noqa: E501
 
@@ -502,8 +507,13 @@ class GbatchScheduler(Scheduler):
         Under ``api="auto"`` the probe fails over to ``"cli"`` on HTTP 401/403,
         and also when ADC cannot be obtained at all (an ``aiohttp.ClientError``
         or ``OSError``, e.g. an unreachable GCE metadata server). Both
-        fallbacks require ``gcloud`` to be resolvable; if it is not, the error
-        raised names both the probe failure and the missing binary. Explicit
+        fallbacks require ``gcloud`` to be resolvable and verify it with one
+        ``gcloud auth print-access-token`` invocation before selecting it. If
+        that check fails, the error names both the original ADC/probe failure
+        and gcloud's own diagnostic. This costs one CLI subprocess only on a
+        fallback path; ``api="cli"`` is not probed because it is an explicit
+        user choice and remains unconditional. If the CLI is not resolvable,
+        the error names both the probe failure and the missing binary. Explicit
         ``api="rest"`` and ``api="cli"`` never fall back.
 
         The resolved transport is cached on ``self._transport`` and this method
@@ -578,10 +588,21 @@ class GbatchScheduler(Scheduler):
             await rest.close()
             if self.api == "auto" and exc.status in (401, 403):
                 if shutil.which(self.gcloud) is not None:
-                    self._transport = "cli"
-                    self._api_client = GBatchCliClient(
+                    cli = GBatchCliClient(
                         self.gcloud, self.project, self.location
                     )
+                    try:
+                        await cli.check_auth(timeout=_CLI_AUTH_PROBE_TIMEOUT)
+                    except GBatchCliError as cli_exc:
+                        raise RuntimeError(
+                            f"Cannot resolve the Google Cloud Batch transport: "
+                            f"the REST probe failed ({exc}), and the gcloud CLI "
+                            f"at {self.gcloud!r} is installed but not usable "
+                            f"({cli_exc}). Run 'gcloud auth login', configure "
+                            f"ADC, or pass an explicit gcloud= path."
+                        ) from exc
+                    self._api_client = cli
+                    self._transport = "cli"
                     logger.info(
                         "/Sched-%s Resolved transport: %s "
                         "(REST probe returned HTTP %s: %s).",
@@ -608,10 +629,19 @@ class GbatchScheduler(Scheduler):
                     f"not be found on PATH either. Install the gcloud CLI, "
                     f"configure ADC, or pass an explicit gcloud= path."
                 ) from exc
+            cli = GBatchCliClient(self.gcloud, self.project, self.location)
+            try:
+                await cli.check_auth(timeout=_CLI_AUTH_PROBE_TIMEOUT)
+            except GBatchCliError as cli_exc:
+                raise RuntimeError(
+                    f"Cannot resolve the Google Cloud Batch transport: the REST "
+                    f"transport could not obtain Application Default Credentials "
+                    f"({exc}), and the gcloud CLI at {self.gcloud!r} is installed "
+                    f"but not usable ({cli_exc}). Run 'gcloud auth login', "
+                    f"configure ADC, or pass an explicit gcloud= path."
+                ) from exc
+            self._api_client = cli
             self._transport = "cli"
-            self._api_client = GBatchCliClient(
-                self.gcloud, self.project, self.location
-            )
             logger.warning(
                 "/Sched-%s Resolved transport: %s (ADC unavailable: %s).",
                 self.name,
