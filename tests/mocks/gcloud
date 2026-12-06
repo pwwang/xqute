@@ -54,9 +54,13 @@ def submit_job():
 
 
 def describe_job(jid):
+    maybe_fail_not_found("describe")
     maybe_fail("describe")
     if jid.count("-") < 2:
-        print("Job not found")
+        print(
+            "ERROR: (gcloud.batch.jobs.describe) NOT_FOUND: job not found",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     raw = os.environ.get("MOCK_GCLOUD_JOBS", "")

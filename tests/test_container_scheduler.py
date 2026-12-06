@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import signal
 import stat
 import pytest  # type: ignore
 import shlex
@@ -9,6 +10,7 @@ import tempfile
 from panpath import PanPath
 from unittest.mock import patch, MagicMock
 from xqute.defaults import JobStatus
+from xqute.utils import close_subprocess
 
 from xqute.schedulers.container_scheduler import ContainerScheduler
 
@@ -445,6 +447,15 @@ async def test_submit_job_before_stdout_exists(mock_bin_path, temp_workdir):
     await asyncio.wait_for(wait_finished(), timeout=10)
     assert await job.get_rc() == 0
 
+    # The wrapper writes FINISHED just before it exits, so the child may still
+    # be alive here. Wait for the watcher to reap it and close its transport
+    # before the test's event loop is torn down.
+    for _ in range(1000):
+        if job.index not in scheduler._processes:
+            break
+        await asyncio.sleep(0.01)
+    assert job.index not in scheduler._processes
+
 
 async def test_submission_failure(temp_workdir):
 
@@ -497,3 +508,108 @@ async def test_using_cwd_but_mount_not_found(mock_bin_path):
     )
     with pytest.raises(ValueError):
         await scheduler.post_init()
+
+
+async def test_submit_job_tracks_and_closes_finished_process(
+    mock_bin_path, temp_workdir, monkeypatch
+):
+    """A submitted child is tracked and its transport closed when it exits."""
+    processes = []
+    create_subprocess_exec = asyncio.create_subprocess_exec
+
+    async def capture_process(*args, **kwargs):
+        proc = await create_subprocess_exec(*args, **kwargs)
+        processes.append(proc)
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", capture_process)
+
+    docker_bin = PanPath(mock_bin_path) / "docker"
+    host_dir = temp_workdir / "host"
+    mounted_dir = temp_workdir / "mounted"
+    host_dir.mkdir(parents=True, exist_ok=True)
+    mounted_dir.symlink_to(host_dir)
+
+    class FastContainerScheduler(ContainerScheduler):
+        SUBMIT_JOB_SLEEP = 0.05
+
+    scheduler = FastContainerScheduler(
+        bin=str(docker_bin),
+        image="ubuntu:20.04",
+        workdir=host_dir,
+        mounted_workdir=mounted_dir,
+    )
+    job = await scheduler.create_job(0, ["echo", "1"])
+
+    pid = await scheduler.submit_job(job)
+    assert isinstance(pid, int)
+    assert processes
+    proc = processes[-1]
+    # The child is recorded so cleanup/kill paths can reach it.
+    assert scheduler._processes[job.index] is proc
+
+    for _ in range(1000):
+        if job.index not in scheduler._processes:
+            break
+        await asyncio.sleep(0.01)
+
+    # The watcher closed the transport and forgot the finished child.
+    assert job.index not in scheduler._processes
+    assert proc._transport.is_closing()
+
+
+async def test_submit_job_tracks_still_running_process(
+    mock_bin_path, temp_workdir, monkeypatch
+):
+    """A child still running after submission stays tracked and survives cleanup."""
+    processes = []
+    create_subprocess_exec = asyncio.create_subprocess_exec
+
+    async def capture_process(*args, **kwargs):
+        proc = await create_subprocess_exec(*args, **kwargs)
+        processes.append(proc)
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", capture_process)
+
+    docker_bin = PanPath(mock_bin_path) / "docker"
+    host_dir = temp_workdir / "host"
+    mounted_dir = temp_workdir / "mounted"
+    host_dir.mkdir(parents=True, exist_ok=True)
+    mounted_dir.symlink_to(host_dir)
+
+    class SlowStartContainerScheduler(ContainerScheduler):
+        SUBMIT_JOB_SLEEP = 0.05
+        CLEANUP_REAP_GRACE = 0.05
+
+    scheduler = SlowStartContainerScheduler(
+        bin=str(docker_bin),
+        image="ubuntu:20.04",
+        workdir=host_dir,
+        mounted_workdir=mounted_dir,
+        entrypoint=["bash", "-c", 'sleep 5; exec bash "$1"', "_"],
+    )
+    job = await scheduler.create_job(0, ["echo", "1"])
+
+    pid = await scheduler.submit_job(job)
+    assert isinstance(pid, int)
+    assert not await job.stdout_file.a_exists()
+    assert processes
+    proc = processes[-1]
+    # A live child that produced no stdout_file is tracked, not abandoned.
+    assert scheduler._processes[job.index] is proc
+
+    try:
+        await scheduler.cleanup()
+        # cleanup() only closes transports of exited children; it must not
+        # kill a still-running one.
+        assert proc.returncode is None
+    finally:
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        await proc.wait()
+        close_subprocess(proc)
+
+    assert proc._transport.is_closing()

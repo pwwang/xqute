@@ -343,6 +343,55 @@ async def test_producer_wakes_on_freed_slot(tmp_path, monkeypatch):
     assert [job._status for job in xqute.jobs] == [JobStatus.FINISHED] * 4
 
 
+def _pause_target():
+    """An Xqute exposing only `_wake`, without __init__ side effects."""
+    xqute = Xqute.__new__(Xqute)
+    xqute._wake = asyncio.Event()
+    return xqute
+
+
+async def test_pause_does_not_lose_a_pre_signalled_wakeup():
+    xqute = _pause_target()
+    xqute._wake.set()  # the racing set() the buggy clear() used to discard
+
+    t0 = time.monotonic()
+    await xqute._pause(5.0)
+    elapsed = time.monotonic() - t0
+
+    # A correct pause consumes the pending wakeup and returns at once; the
+    # buggy version clears it and sleeps the whole interval.
+    assert elapsed < 0.2
+
+
+async def test_pause_still_sleeps_without_a_wakeup():
+    xqute = _pause_target()
+
+    t0 = time.monotonic()
+    await xqute._pause(0.2)
+    elapsed = time.monotonic() - t0
+
+    # Guards against an over-fix that returns immediately and destroys the
+    # throttling these pauses exist for.
+    assert elapsed >= 0.15
+
+
+async def test_pause_wakes_partway_through():
+    xqute = _pause_target()
+
+    async def set_wakeup():
+        await asyncio.sleep(0.05)
+        xqute._wake.set()
+
+    setter = asyncio.create_task(set_wakeup())
+    t0 = time.monotonic()
+    await xqute._pause(5.0)
+    elapsed = time.monotonic() - t0
+    await setter
+
+    assert elapsed < 1.0
+    assert not xqute._wake.is_set()
+
+
 async def test_submitted_transition_does_not_rewrite_wrapped_script(
     tmp_path, monkeypatch
 ):

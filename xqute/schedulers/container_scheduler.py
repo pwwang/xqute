@@ -300,6 +300,21 @@ class ContainerScheduler(LocalScheduler):
     async def submit_job(self, job: Job) -> int:  # type: ignore[override]
         """Submit a job locally
 
+        The child process is recorded in ``self._processes`` and watched by
+        :meth:`LocalScheduler._watch_child`, which closes its transport once it
+        exits. This keeps a finished child's transport from being garbage
+        collected after the event loop closes, which would raise
+        ``RuntimeError: Event loop is closed`` from
+        ``BaseSubprocessTransport.__del__``.
+
+        A still-running child at the end of submission is tracked rather than
+        abandoned, so :meth:`cleanup` and :meth:`kill_running_jobs` can reach
+        it. Tracking does not kill it: :meth:`cleanup` only closes transports
+        whose child has already exited and leaves a live child alone.
+
+        The failure branch closes the transport itself and does not register
+        the process.
+
         Args:
             job: The job
 
@@ -330,6 +345,7 @@ class ContainerScheduler(LocalScheduler):
             # The cwd is changed in the wrapper script instead.
             # cwd=self.cwd
         )
+        self._processes[job.index] = proc
 
         # wait for a while to make sure the process is running
         # this is to avoid the real command is not run when proc is recycled too early
@@ -338,23 +354,29 @@ class ContainerScheduler(LocalScheduler):
 
         if await job.stdout_file.a_exists():  # pragma: no cover
             # job submitted successfully and already started very soon
+            self._start_watcher(job, proc)
             return proc.pid
 
         if proc.returncode is not None and proc.returncode != 0:
             # The process has already finished and no stdout/stderr files are
             # generated
             # Something went wrong with the wrapper script?
-            try:
-                stderr = await proc.stdout.read()  # type: ignore
-                raise RuntimeError(
-                    f"Failed to submit job #{job.index} (rc={proc.returncode}): "
-                    f"{stderr.decode()}\n"
-                    f"Command: {shlex.join(command)}\n"
-                )
-            finally:
-                close_subprocess(proc)
+            stderr = await proc.stdout.read()  # type: ignore
+            self._processes.pop(job.index, None)
+            # BaseSubprocessTransport.close() calls self._proc.kill() when the
+            # returncode is None, so closing a live child's transport SIGKILLs
+            # it. Every close site must be guarded on the child having exited;
+            # this is why an abandoned transport is dangerous and why tracking
+            # is preferred over closing blindly.
+            close_subprocess(proc)
+            raise RuntimeError(
+                f"Failed to submit job #{job.index} (rc={proc.returncode}): "
+                f"{stderr.decode()}\n"
+                f"Command: {shlex.join(command)}\n"
+            )
 
         # don't await for the results, as this will run the real command
+        self._start_watcher(job, proc)
         return proc.pid
 
     def jobcmd_init(self, job) -> str:

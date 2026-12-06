@@ -191,13 +191,19 @@ async def test_submit_writes_json_tempfile_and_cleans_up_on_success_and_error(
 async def test_describe_state_parsing_and_unknown_cases(
     gcloud, tmp_path, monkeypatch
 ):
-    """get_job_state parses state lines and returns UNKNOWN on error or missing line."""
+    """get_job_state returns UNKNOWN on NOT_FOUND/missing line and raises on errors."""
     client = GBatchCliClient(gcloud, PROJECT, LOCATION)
     assert await client.get_job_state("job-good-0") == "RUNNING"
     assert await client.get_job_state("notfound") == "UNKNOWN"
 
-    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "describe")
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "describe-not-found")
     assert await client.get_job_state("job-good-0") == "UNKNOWN"
+
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "describe")
+    with pytest.raises(GBatchCliError) as err_info:
+        await client.get_job_state("job-good-0")
+    assert err_info.value.returncode == 2
+    assert "mock gcloud describe failed" in err_info.value.stderr
     monkeypatch.delenv("MOCK_GCLOUD_FAIL")
 
     no_state_gcloud = _make_script(
