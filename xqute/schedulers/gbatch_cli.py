@@ -14,6 +14,48 @@ from .gbatch_transport import GBatchTransport, GBatchTransportError
 
 _STATE_RE = re.compile(r"state: (.+)")
 
+# Lowercased signals that gcloud reports a job as absent. The real `describe`
+# message is "Resource 'projects/.../jobs/x' was not found." (spaces); older
+# or other versions emit "NOT_FOUND"/"not_found", and `delete` may say
+# "does not exist". The "could not fetch resource" wrapper line in the real
+# output always accompanies "was not found", which this list already covers.
+_ABSENT_JOB_MARKERS = (
+    "was not found",
+    "not_found",
+    "not found",
+    "does not exist",
+)
+# Failures that must still raise, never be read as an absent job. A missing
+# binary in particular ("gcloud could not be found") is not an absent job.
+_ACCESS_FAILURE_MARKERS = (
+    "permission denied",
+    "permission_denied",
+    "invalid_grant",
+    "token expired",
+    "you do not currently have an active account",
+    "http 401",
+    "http 403",
+    "status 401",
+    "status 403",
+    "gcloud could not be found",
+)
+
+
+def _is_not_found(stderr: str) -> bool:
+    """Whether gcloud's error output reports the job does not exist.
+
+    Args:
+        stderr: gcloud stderr (or concatenated stderr/stdout) to inspect.
+
+    Returns:
+        True if the text contains a real not-found form and no access-failure
+        signal; False otherwise.
+    """
+    text = stderr.lower()
+    if any(marker in text for marker in _ACCESS_FAILURE_MARKERS):
+        return False
+    return any(marker in text for marker in _ABSENT_JOB_MARKERS)
+
 
 class GBatchCliError(GBatchTransportError):
     """Error returned by a ``gcloud`` CLI invocation.
@@ -164,14 +206,31 @@ class GBatchCliClient(GBatchTransport):
     async def get_job_state(self, jid: str) -> str:
         """Describe a job via ``gcloud`` and return its Cloud Batch state.
 
-        Returns ``"UNKNOWN"`` only when the job genuinely does not exist —
-        ``gcloud`` exits non-zero with stderr containing ``NOT_FOUND``,
-        matching :meth:`GBatchApiClient.get_job_state`'s HTTP 404 handling —
-        or when ``gcloud`` succeeds (exit 0) but the state line cannot be
-        parsed (a real answer about an existing job).
+        On success (exit 0) the parsed Cloud Batch state string is returned.
+        ``"UNKNOWN"`` is returned when ``gcloud`` succeeds but the state line
+        cannot be parsed; that is a real answer about an existing job.
 
-        Every other non-zero exit raises :class:`GBatchCliError` so that an
-        expired account, network failure, or permission error is reported as a
+        ``"UNKNOWN"`` is also returned when the job does not exist. Absence is
+        detected by a non-zero exit whose stderr matches any of gcloud's real
+        not-found forms, case-insensitively: ``was not found``, ``NOT_FOUND``/
+        ``not_found``, ``not found`` and ``does not exist``. The wording
+        differs between gcloud versions and between ``describe`` and
+        ``delete``. In particular, the real ``describe`` message is
+        ``Resource 'projects/.../jobs/x' was not found.`` — ``was not found``
+        with spaces — so a substring check for ``not_found`` alone is a bug
+        and must not be reintroduced. Matching is deliberately narrow: a
+        missing binary (``gcloud could not be found``) and credential or
+        permission failures (``Permission denied``, ``PERMISSION_DENIED``,
+        ``invalid_grant``, an expired token, no active account, HTTP 401/403)
+        must never be mistaken for an absent job.
+
+        This is on the pre-submit path: :meth:`GbatchScheduler._delete_job`
+        queries the job before submitting to clear any stale job with the same
+        ID. For a first-ever submit the job does not exist, so this method must
+        return ``"UNKNOWN"`` rather than raise in that case.
+
+        Every other non-zero exit raises :class:`GBatchCliError`: an expired
+        account, a network failure, or a permission error is reported as a
         failure rather than disguised as a status. A status-shaped failure is
         indistinguishable from a real state in the polling loop and leaves the
         pipeline polling forever.
@@ -185,7 +244,7 @@ class GBatchCliClient(GBatchTransport):
 
         Raises:
             GBatchCliError: ``gcloud`` could not be executed, timed out, or
-                exited non-zero for any reason other than ``NOT_FOUND``.
+                exited non-zero for any reason other than the job being absent.
         """
         returncode, stdout, stderr = await self._run(
             [
@@ -201,7 +260,7 @@ class GBatchCliClient(GBatchTransport):
             check=False,
         )
         if returncode != 0:
-            if "not_found" in stderr.lower():
+            if _is_not_found(stderr):
                 return "UNKNOWN"
             raise GBatchCliError(returncode, stderr if stderr.strip() else stdout)
         match = _STATE_RE.search(stdout)
@@ -291,7 +350,9 @@ class GBatchCliClient(GBatchTransport):
         """Delete a job via ``gcloud batch jobs delete``.
 
         Deleting a job that does not exist is treated as success, matching
-        :meth:`GBatchApiClient.delete_job`'s ``allow_404`` semantics.
+        :meth:`GBatchApiClient.delete_job`'s ``allow_404`` semantics. Absence
+        is recognised with the same :func:`_is_not_found` signals as
+        :meth:`get_job_state`, so the two paths cannot disagree.
 
         Args:
             jid: Job ID.
@@ -311,8 +372,7 @@ class GBatchCliClient(GBatchTransport):
         )
         if returncode == 0:
             return
-        text = f"{stderr}\n{stdout}".lower()
-        if "not_found" in text or "not found" in text or "does not exist" in text:
+        if _is_not_found(f"{stderr}\n{stdout}"):
             return
         raise GBatchCliError(returncode, stderr if stderr.strip() else stdout)
 

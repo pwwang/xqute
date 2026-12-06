@@ -23,6 +23,15 @@ MOCKS = Path(__file__).parent / "mocks"
 PROJECT = "test-project"
 LOCATION = "us-central1"
 
+# Verbatim from a real GCP run (xqute 2.3.3): the absence phrase is
+# "was not found" with spaces, not the "not_found" underscore token.
+REAL_DESCRIBE_NOT_FOUND = (
+    "ERROR: (gcloud.batch.jobs.describe) Could not fetch resource: Resource "
+    "'projects/ml-fpt-rsa-aproject1-p-581c/locations/us-central1/jobs/"
+    "immunopipe-gbatch-cc910e56-0' was not found. This command is "
+    "authenticated as someone@example.com."
+)
+
 
 @pytest.fixture(scope="module")
 def gcloud():
@@ -199,6 +208,9 @@ async def test_describe_state_parsing_and_unknown_cases(
     monkeypatch.setenv("MOCK_GCLOUD_FAIL", "describe-not-found")
     assert await client.get_job_state("job-good-0") == "UNKNOWN"
 
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "describe-was-not-found")
+    assert await client.get_job_state("job-good-0") == "UNKNOWN"
+
     monkeypatch.setenv("MOCK_GCLOUD_FAIL", "describe")
     with pytest.raises(GBatchCliError) as err_info:
         await client.get_job_state("job-good-0")
@@ -222,6 +234,83 @@ async def test_describe_state_parsing_and_unknown_cases(
         await missing_client.get_job_state("job-good-0")
     assert isinstance(exc_info.value, GBatchTransportError)
     assert exc_info.value.returncode is None
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        pytest.param(REAL_DESCRIBE_NOT_FOUND, id="real-was-not-found"),
+        pytest.param(
+            "ERROR: (gcloud.batch.jobs.describe) NOT_FOUND: job not found",
+            id="not-found-token",
+        ),
+        pytest.param(
+            "ERROR: (gcloud.batch.jobs.describe) Could not fetch resource: "
+            "Resource 'projects/p/locations/l/jobs/x' was not found.",
+            id="could-not-fetch-resource",
+        ),
+        pytest.param(
+            "ERROR: (gcloud.batch.jobs.describe) job not found",
+            id="generic-not-found",
+        ),
+        pytest.param(
+            "ERROR: (gcloud.batch.jobs.delete) job does not exist",
+            id="does-not-exist",
+        ),
+    ],
+)
+async def test_get_job_state_absent_job_returns_unknown(monkeypatch, stderr):
+    """Absence is recognised from every real gcloud wording, case-insensitively."""
+    client = GBatchCliClient("gcloud", PROJECT, LOCATION)
+
+    async def fake_run(*args, **kwargs):
+        return 1, "", stderr
+
+    monkeypatch.setattr(client, "_run", fake_run)
+    assert await client.get_job_state("x") == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        pytest.param(
+            "ERROR: (gcloud.batch.jobs.describe) invalid_grant: "
+            "Invalid JWT Signature.",
+            id="invalid-grant",
+        ),
+        pytest.param(
+            "ERROR: (gcloud.batch.jobs.describe) PERMISSION_DENIED: "
+            "caller does not have permission",
+            id="permission-denied",
+        ),
+        pytest.param(
+            "ERROR: (gcloud.batch.jobs.describe) You do not currently have "
+            "an active account selected.",
+            id="no-active-account",
+        ),
+        pytest.param(
+            "ERROR: Token expired: run 'gcloud auth login'.",
+            id="token-expired",
+        ),
+        pytest.param("ERROR: (gcloud) HTTP 401: Unauthorized", id="http-401"),
+        pytest.param("ERROR: (gcloud) HTTP 403: Forbidden", id="http-403"),
+        pytest.param(
+            "ERROR: gcloud could not be found on PATH", id="missing-binary"
+        ),
+    ],
+)
+async def test_get_job_state_access_failures_raise(monkeypatch, stderr):
+    """Access/credential failures must raise, never masquerade as absence."""
+    client = GBatchCliClient("gcloud", PROJECT, LOCATION)
+
+    async def fake_run(*args, **kwargs):
+        return 1, "", stderr
+
+    monkeypatch.setattr(client, "_run", fake_run)
+    with pytest.raises(GBatchCliError) as exc_info:
+        await client.get_job_state("x")
+    assert exc_info.value.returncode == 1
+    assert exc_info.value.stderr == stderr
 
 
 async def test_list_json_parsing_and_malformed_outputs(tmp_path):
@@ -296,9 +385,12 @@ async def test_delete_failure_raises_batch_cli_error(gcloud, monkeypatch):
     assert "mock gcloud delete failed" in exc_info.value.stderr
 
 
-async def test_delete_absent_job_is_success(gcloud, monkeypatch):
-    """A NOT_FOUND delete means the job is already absent, so it succeeds."""
-    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "delete-not-found")
+@pytest.mark.parametrize(
+    "fail_mode", ["delete-not-found", "delete-was-not-found"]
+)
+async def test_delete_absent_job_is_success(gcloud, monkeypatch, fail_mode):
+    """A not-found delete means the job is already absent, so it succeeds."""
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", fail_mode)
     client = GBatchCliClient(gcloud, PROJECT, LOCATION)
     await client.delete_job("job-absent-0")
 
@@ -347,6 +439,27 @@ async def test_submit_with_absent_delete_succeeds(
 ):
     """submit_job completes when the pre-submit delete hits NOT_FOUND."""
     monkeypatch.setenv("MOCK_GCLOUD_FAIL", "delete-not-found")
+    scheduler = GbatchScheduler(
+        project=PROJECT,
+        location=LOCATION,
+        gcloud=gcloud,
+        workdir=workdir,
+        api="cli",
+    )
+    job = await scheduler.create_job(0, ["echo", "0"])
+    assert (await scheduler.submit_job(job)).startswith("gbatch-")
+
+
+async def test_submit_job_does_not_fail_when_job_does_not_exist(
+    gcloud, workdir, monkeypatch
+):
+    """The pre-submit describe of an absent job must not abort submission.
+
+    Regression for 2.3.3: the real gcloud wording is "was not found" (spaces),
+    not the "not_found" token, so every first-ever gbatch submit raised and the
+    consumer died instead of submitting.
+    """
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "describe-was-not-found")
     scheduler = GbatchScheduler(
         project=PROJECT,
         location=LOCATION,

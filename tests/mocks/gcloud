@@ -35,6 +35,19 @@ def maybe_fail_not_found(action):
         sys.exit(1)
 
 
+def maybe_fail_was_not_found(action, jid):
+    """Emit the real gcloud absence wording (spaces, not NOT_FOUND)."""
+    if f"{action}-was-not-found" in failed_actions():
+        print(
+            f"ERROR: (gcloud.batch.jobs.{action}) Could not fetch resource: "
+            f"Resource 'projects/test-project/locations/us-central1/jobs/"
+            f"{jid}' was not found. This command is authenticated as "
+            "mock@example.com.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+
 def auth_print_access_token():
     if "auth" in failed_actions():
         print(
@@ -54,6 +67,7 @@ def submit_job():
 
 
 def describe_job(jid):
+    maybe_fail_was_not_found("describe", jid)
     maybe_fail_not_found("describe")
     maybe_fail("describe")
     if jid.count("-") < 2:
@@ -75,7 +89,8 @@ def cancel_job():
     sys.exit(0)
 
 
-def delete_job():
+def delete_job(jid):
+    maybe_fail_was_not_found("delete", jid)
     maybe_fail_not_found("delete")
     maybe_fail("delete")
     print("DELETING JOB")
@@ -111,7 +126,7 @@ if __name__ == "__main__":
         elif action == "cancel":
             cancel_job()
         elif action == "delete":
-            delete_job()
+            delete_job(args[3])
         elif action == "list":
             list_jobs()
     sys.exit(1)
