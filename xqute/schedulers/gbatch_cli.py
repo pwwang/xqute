@@ -37,6 +37,12 @@ class GBatchCliError(GBatchTransportError):
 class GBatchCliClient(GBatchTransport):
     """Async client for Google Cloud Batch using the ``gcloud`` CLI.
 
+    The client does not assume the CLI is usable just because the binary
+    exists: ``check_auth()`` performs one ``gcloud auth print-access-token``
+    invocation so a missing or expired account is reported before any job is
+    submitted. Token acquisition is used instead of ``gcloud config`` inspection
+    because it is the same mechanism every subsequent API call depends on.
+
     Args:
         gcloud: Path or command name of the ``gcloud`` binary.
         project: GCP project ID.
@@ -48,11 +54,39 @@ class GBatchCliClient(GBatchTransport):
         self.project = project
         self.location = location
 
+    async def check_auth(self, timeout: float = 30.0) -> None:
+        """Verify that ``gcloud`` can mint an access token.
+
+        ``shutil.which`` proves only that a binary exists. A ``gcloud`` with no
+        active account (never logged in, expired, or revoked) still exists and
+        still fails every Batch call — and ``get_job_state`` maps that failure
+        to ``"UNKNOWN"``, which leaves a pipeline polling forever. This runs
+        ``gcloud auth print-access-token`` once so the problem surfaces at
+        transport resolution instead.
+
+        Args:
+            timeout: Seconds to wait before treating the CLI as unusable.
+
+        Raises:
+            GBatchCliError: ``gcloud`` could not be executed, exited non-zero
+                (stderr carries gcloud's own diagnostic, e.g. "You do not
+                currently have an active account selected"), produced no
+                token, or timed out.
+        """
+        returncode, stdout, stderr = await self._run(
+            ["auth", "print-access-token"], check=False, timeout=timeout
+        )
+        if returncode != 0:
+            raise GBatchCliError(returncode, stderr if stderr.strip() else stdout)
+        if not stdout.strip():
+            raise GBatchCliError(returncode, "gcloud produced an empty access token")
+
     async def _run(
         self,
         args: list[str],
         *,
         check: bool = False,
+        timeout: float | None = None,
     ) -> tuple[int, str, str]:
         """Run a ``gcloud`` subcommand and return ``(returncode, stdout, stderr)``."""
         try:
@@ -68,8 +102,20 @@ class GBatchCliClient(GBatchTransport):
             ) from exc
 
         try:
-            stdout_bytes, stderr_bytes = await proc.communicate()
+            if timeout is None:
+                stdout_bytes, stderr_bytes = await proc.communicate()
+            else:
+                stdout_bytes, stderr_bytes = await asyncio.wait_for(
+                    proc.communicate(), timeout
+                )
             returncode = proc.returncode if proc.returncode is not None else -1
+        except asyncio.TimeoutError as exc:
+            proc.kill()
+            await proc.wait()
+            raise GBatchCliError(
+                None,
+                f"gcloud {' '.join(args[:2])} timed out after {timeout}s",
+            ) from exc
         finally:
             close_subprocess(proc)
 

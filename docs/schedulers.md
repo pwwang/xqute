@@ -448,7 +448,7 @@ xqute = Xqute(
 
 The `api` option controls how `GbatchScheduler` talks to Google Cloud Batch:
 
-- `'auto'` (default): Resolves the transport once at startup with one `jobs.get` probe (selecting `'cli'` directly when `gcloud` is passed explicitly or the `gcs` extra `aiohttp` / `gcloud-aio-auth` is not installed) and never changes afterwards.
+- `'auto'` (default): Resolves the transport once at startup with one `jobs.get` probe (selecting `'cli'` directly when `gcloud` is passed explicitly or the `gcs` extra `aiohttp` / `gcloud-aio-auth` is not installed) and never changes afterwards. If the probe returns HTTP `401`/`403`, or ADC credentials cannot be obtained at all (for example, the GCE metadata server is unreachable because the code is not running on Google Cloud), it falls back to `'cli'` when `gcloud` is on `PATH`; the run then uses the `gcloud` identity instead of the ADC one. In either fallback, the CLI is verified once with `gcloud auth print-access-token`; if that fails, the error reports both the original failure and gcloud's own diagnostic. `'cli'` is never probed. Without `gcloud`, the error names both problems.
 - `'rest'`: Pins the transport to the direct Google Cloud Batch v1 REST API and raises if the `gcs` extra is missing or ADC / the startup probe fails.
 - `'cli'`: Pins the transport to the `gcloud` CLI without constructing a REST client or running a probe.
 

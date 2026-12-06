@@ -35,6 +35,18 @@ def maybe_fail_not_found(action):
         sys.exit(1)
 
 
+def auth_print_access_token():
+    if "auth" in failed_actions():
+        print(
+            "ERROR: (gcloud.auth.print-access-token) You do not currently "
+            "have an active account selected.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    print("ya29.mock-access-token")
+    sys.exit(0)
+
+
 def submit_job():
     maybe_fail("submit")
     print("Job jobprefix.1-7a1654ca-211c-40e8-b0fb-8a00 was successfully submitted.")
@@ -84,6 +96,8 @@ def list_jobs():
 if __name__ == "__main__":
     log_invocation()
     args = sys.argv[1:]
+    if args[:2] == ["auth", "print-access-token"]:
+        auth_print_access_token()
     if args[:2] == ["batch", "jobs"] and len(args) >= 3:
         action = args[2]
         if action == "submit":
