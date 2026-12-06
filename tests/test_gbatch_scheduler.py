@@ -5,6 +5,7 @@ import json
 import shutil
 import stat
 import sys
+import aiohttp
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
@@ -25,6 +26,13 @@ from .conftest import BUCKET
 from .test_gbatch_api import BASE_PATH, LOCATION, PROJECT, DummyToken
 
 MOCKS = Path(__file__).parent / "mocks"
+
+
+class _UnreachableAdcToken:
+    """Token provider that fails the way an unreachable metadata server does."""
+
+    async def get(self) -> str:
+        raise aiohttp.ClientError("Cannot connect to the GCE metadata server")
 
 
 @pytest.fixture
@@ -1704,6 +1712,95 @@ async def test_api_auto_falls_back_to_cli_on_initial_401(
             assert any(c.startswith("batch jobs describe") for c in calls)
         finally:
             await scheduler.cleanup()
+
+
+async def test_api_auto_falls_back_to_cli_when_adc_unreachable(
+    gcloud, workdir, monkeypatch, caplog
+):
+    """api='auto' resolves to CLI when ADC cannot be obtained, warning about it."""
+    monkeypatch.setattr(shutil, "which", lambda _cmd: gcloud)
+    rest = GBatchApiClient(PROJECT, LOCATION, token=_UnreachableAdcToken())
+
+    scheduler = GbatchScheduler(
+        project=PROJECT,
+        location=LOCATION,
+        workdir=workdir,
+        api="auto",
+    )
+    scheduler.gcloud = gcloud
+    scheduler._api_client = rest
+    try:
+        with caplog.at_level(logging.WARNING, logger=xqute_logger.name):
+            await scheduler.post_init()
+
+        assert scheduler._transport == "cli"
+        assert isinstance(scheduler._api_client, GBatchCliClient)
+        # The failed REST client is closed instead of leaked.
+        assert rest._session is None
+        warnings = [
+            rec.getMessage()
+            for rec in caplog.records
+            if rec.levelno == logging.WARNING
+            and "ADC unavailable" in rec.getMessage()
+        ]
+        assert len(warnings) == 1
+    finally:
+        await scheduler.cleanup()
+
+
+async def test_api_auto_adc_unreachable_without_gcloud_raises(
+    workdir, monkeypatch
+):
+    """auto raises naming both the ADC failure and the missing gcloud binary."""
+    monkeypatch.setattr(shutil, "which", lambda _cmd: None)
+    rest = GBatchApiClient(PROJECT, LOCATION, token=_UnreachableAdcToken())
+
+    scheduler = GbatchScheduler(
+        project=PROJECT,
+        location=LOCATION,
+        workdir=workdir,
+        api="auto",
+    )
+    scheduler._api_client = rest
+    try:
+        with pytest.raises(RuntimeError) as exc_info:
+            await scheduler.post_init()
+
+        msg = str(exc_info.value)
+        assert "Application Default Credentials" in msg
+        assert "could not be found on PATH" in msg
+        assert "'gcloud'" in msg
+        assert scheduler._transport is None
+        assert scheduler._api_client is None
+        assert rest._session is None
+    finally:
+        await scheduler.cleanup()
+
+
+async def test_api_rest_adc_unreachable_raises_without_fallback(
+    gcloud, workdir, monkeypatch
+):
+    """Explicit api='rest' propagates the ADC error instead of falling back."""
+    monkeypatch.setattr(shutil, "which", lambda _cmd: gcloud)
+    rest = GBatchApiClient(PROJECT, LOCATION, token=_UnreachableAdcToken())
+
+    scheduler = GbatchScheduler(
+        project=PROJECT,
+        location=LOCATION,
+        workdir=workdir,
+        api="rest",
+    )
+    scheduler.gcloud = gcloud
+    scheduler._api_client = rest
+    try:
+        with pytest.raises(aiohttp.ClientError):
+            await scheduler.post_init()
+
+        assert scheduler._transport is None
+        assert scheduler._api_client is None
+        assert rest._session is None
+    finally:
+        await scheduler.cleanup()
 
 
 async def test_missing_extra_and_invalid_api_mode(workdir, monkeypatch):

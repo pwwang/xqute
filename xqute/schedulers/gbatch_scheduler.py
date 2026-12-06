@@ -108,12 +108,26 @@ class GbatchScheduler(Scheduler):
             will always be executed in the order it is defined in the list.
         api: Transport mode for talking to Google Cloud Batch: ``"auto"``
             (default), ``"rest"``, or ``"cli"``. ``"auto"`` resolves the
-            transport once during ``post_init()`` (using ``"cli"`` when
+            transport once during ``post_init()`` and never switches
+            afterwards; it selects ``"cli"`` without any network access when
             ``gcloud`` is passed explicitly or the ``gcs`` extra is
-            unavailable, otherwise running one REST probe and using ``"cli"``
-            if the probe returns HTTP 401/403 and ``gcloud`` is resolvable)
-            and never switches afterwards. ``"rest"`` and ``"cli"`` pin the
-            transport.
+            unavailable. Otherwise it runs one REST probe and falls back to
+            ``"cli"`` when
+
+            1. the probe returns HTTP 401/403 (credentials that ADC can load
+               are not accepted) and ``gcloud`` is resolvable on ``PATH``, or
+            2. ADC credentials cannot be obtained at all — for example the GCE
+               metadata server is unreachable because the code is not running
+               on Google Cloud — and ``gcloud`` is resolvable on ``PATH``.
+
+            In both fallbacks the switch is logged: HTTP 401/403 at INFO,
+            an unreachable ADC at WARNING. Because the REST transport (ADC)
+            and the CLI transport (``gcloud``'s own account) authenticate
+            through independent chains, falling back means the run uses the
+            ``gcloud`` identity instead of the ADC one. If ``gcloud`` is not on
+            ``PATH`` the failure is reported as a ``RuntimeError`` naming both
+            problems, rather than a raw transport exception. ``"rest"`` and
+            ``"cli"`` pin the transport and never fall back.
         *args, **kwargs: Other arguments passed to base Scheduler class
     """  # noqa: E501
 
@@ -479,7 +493,24 @@ class GbatchScheduler(Scheduler):
         await self._resolve_transport()
 
     async def _resolve_transport(self) -> None:
-        """Resolve and lock the REST vs gcloud CLI transport once."""
+        """Resolve and lock the REST vs gcloud CLI transport once.
+
+        Selects ``"cli"`` immediately when ``api="cli"``, when ``gcloud`` was
+        passed explicitly, or when the ``gcs`` extra is unavailable. Otherwise
+        probes the REST transport once with ``jobs.get``.
+
+        Under ``api="auto"`` the probe fails over to ``"cli"`` on HTTP 401/403,
+        and also when ADC cannot be obtained at all (an ``aiohttp.ClientError``
+        or ``OSError``, e.g. an unreachable GCE metadata server). Both
+        fallbacks require ``gcloud`` to be resolvable; if it is not, the error
+        raised names both the probe failure and the missing binary. Explicit
+        ``api="rest"`` and ``api="cli"`` never fall back.
+
+        The resolved transport is cached on ``self._transport`` and this method
+        is a no-op on later calls. On failure the client is closed and
+        ``_transport`` / ``_api_client`` are left as ``None``, so a failed
+        resolution holds no half-initialised state.
+        """
         if self._transport is not None:
             return
 
@@ -535,6 +566,12 @@ class GbatchScheduler(Scheduler):
 
         from .gbatch_api import GBatchApiError
 
+        # aiohttp is only installed with the optional 'gcs' extra; this point is
+        # reached only after a successful _import_gbatch_api() (or with an
+        # injected client), so importing it here keeps the CLI path usable
+        # without the extra.
+        import aiohttp
+
         try:
             await rest.get_job(_TRANSPORT_PROBE_JOB_ID)  # type: ignore[attr-defined]
         except GBatchApiError as exc:
@@ -559,6 +596,29 @@ class GbatchScheduler(Scheduler):
                     f"gcloud CLI binary {self.gcloud!r} could not be found."
                 ) from exc
             raise
+        except (aiohttp.ClientError, OSError) as exc:
+            await rest.close()
+            if self.api != "auto":
+                raise
+            if shutil.which(self.gcloud) is None:
+                raise RuntimeError(
+                    f"Cannot resolve the Google Cloud Batch transport: the REST "
+                    f"transport could not obtain Application Default Credentials "
+                    f"({exc}), and the gcloud CLI binary {self.gcloud!r} could "
+                    f"not be found on PATH either. Install the gcloud CLI, "
+                    f"configure ADC, or pass an explicit gcloud= path."
+                ) from exc
+            self._transport = "cli"
+            self._api_client = GBatchCliClient(
+                self.gcloud, self.project, self.location
+            )
+            logger.warning(
+                "/Sched-%s Resolved transport: %s (ADC unavailable: %s).",
+                self.name,
+                self._transport,
+                exc,
+            )
+            return
         except Exception:
             await rest.close()
             raise
