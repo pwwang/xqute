@@ -162,15 +162,32 @@ class GBatchCliClient(GBatchTransport):
         return jid
 
     async def get_job_state(self, jid: str) -> str:
-        """Describe a job via ``gcloud`` and return its state, or ``"UNKNOWN"``.
+        """Describe a job via ``gcloud`` and return its Cloud Batch state.
+
+        Returns ``"UNKNOWN"`` only when the job genuinely does not exist —
+        ``gcloud`` exits non-zero with stderr containing ``NOT_FOUND``,
+        matching :meth:`GBatchApiClient.get_job_state`'s HTTP 404 handling —
+        or when ``gcloud`` succeeds (exit 0) but the state line cannot be
+        parsed (a real answer about an existing job).
+
+        Every other non-zero exit raises :class:`GBatchCliError` so that an
+        expired account, network failure, or permission error is reported as a
+        failure rather than disguised as a status. A status-shaped failure is
+        indistinguishable from a real state in the polling loop and leaves the
+        pipeline polling forever.
 
         Args:
             jid: Job ID.
 
         Returns:
-            Cloud Batch state string, or ``"UNKNOWN"`` when absent or unparseable.
+            Cloud Batch state string, or ``"UNKNOWN"`` when the job does not
+            exist or its state cannot be parsed from a successful response.
+
+        Raises:
+            GBatchCliError: ``gcloud`` could not be executed, timed out, or
+                exited non-zero for any reason other than ``NOT_FOUND``.
         """
-        returncode, stdout, _ = await self._run(
+        returncode, stdout, stderr = await self._run(
             [
                 "batch",
                 "jobs",
@@ -184,15 +201,25 @@ class GBatchCliClient(GBatchTransport):
             check=False,
         )
         if returncode != 0:
-            return "UNKNOWN"
+            if "not_found" in stderr.lower():
+                return "UNKNOWN"
+            raise GBatchCliError(returncode, stderr if stderr.strip() else stdout)
         match = _STATE_RE.search(stdout)
         return match.group(1).strip() if match else "UNKNOWN"
 
     async def list_job_states(self) -> dict[str, str]:
         """List xqute-managed jobs via ``gcloud`` and return ``{jid: state}``.
 
+        An empty mapping means ``gcloud`` listed successfully and there are no
+        matching jobs; callers must not confuse an empty mapping with a
+        failure.
+
         Returns:
             Mapping from job ID to Cloud Batch state string.
+
+        Raises:
+            GBatchCliError: ``gcloud`` failed (non-zero exit, execution error,
+                or timeout) or returned unparseable / non-list output.
         """
         _, stdout, _ = await self._run(
             [

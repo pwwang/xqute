@@ -29,6 +29,11 @@ JOBNAME_PREFIX_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9-]{0,47}$")
 _VALID_API_MODES = ("auto", "rest", "cli")
 _TRANSPORT_PROBE_JOB_ID = "xqute-permission-probe"
 _CLI_AUTH_PROBE_TIMEOUT = 30.0
+# Bounded tolerance for consecutive Batch status-query failures.
+# Each poll wait uses SLEEP_INTERVAL_GBATCH_STATUS_CHECK (and recheck_interval
+# for running jobs), so 5 failures spans a persistently broken transport rather
+# than a single transient blip.
+MAX_CONSECUTIVE_STATUS_FAILURES = 5
 
 
 def _import_gbatch_api():
@@ -155,6 +160,7 @@ class GbatchScheduler(Scheduler):
         "_gcloud_explicit",
         "_transport",
         "_api_client",
+        "_consecutive_status_failures",
     )
 
     def __init__(
@@ -209,6 +215,7 @@ class GbatchScheduler(Scheduler):
         self._path_envs: dict[str, str] = {}
         self._transport: str | None = None
         self._api_client: GBatchTransport | None = None
+        self._consecutive_status_failures: int = 0
 
         mount_as_cwd = mount_as_cwd or volume_as_cwd
         if mount_as_cwd and not mount_as_cwd.startswith("gs://"):
@@ -812,14 +819,52 @@ class GbatchScheduler(Scheduler):
             )
         return self._api_client
 
+    def _record_status_failure(self, exc: GBatchTransportError) -> None:
+        self._consecutive_status_failures += 1
+        if self._consecutive_status_failures >= MAX_CONSECUTIVE_STATUS_FAILURES:
+            raise GBatchTransportError(
+                f"Google Cloud Batch status transport failed "
+                f"{self._consecutive_status_failures} consecutive times "
+                f"(limit: {MAX_CONSECUTIVE_STATUS_FAILURES}); giving up. "
+                f"Last error: {exc}"
+            ) from exc
+
     async def _get_job_status(self, job: Job) -> str:
+        """Query the Batch backend for a single job's state string.
+
+        Returns a Cloud Batch state string, or ``"UNKNOWN"`` when the jid file
+        is not yet written or the job does not exist. Propagates
+        :class:`GBatchTransportError` when the backend could not be queried —
+        transport failures must never be converted into statuses.
+
+        Consecutive transport failures are counted against
+        :data:`MAX_CONSECUTIVE_STATUS_FAILURES`; once the limit is reached, a
+        :class:`GBatchTransportError` naming the failure count and last error
+        is raised. Any successful query resets the counter to ``0``.
+
+        Args:
+            job: The job whose backend state should be queried.
+
+        Returns:
+            Cloud Batch state string, or ``"UNKNOWN"`` when the jid is not yet
+            written or the job does not exist.
+
+        Raises:
+            GBatchTransportError: The backend could not be queried.
+        """
         if not await job.jid_file.a_is_file():
             return "UNKNOWN"
 
         # Do not rely on _jid, as it can be a obolete job.
         jid = (await job.jid_file.a_read_text()).strip()
-        client = await self._client()
-        return await client.get_job_state(jid)
+        try:
+            client = await self._client()
+            state = await client.get_job_state(jid)
+        except GBatchTransportError as exc:
+            self._record_status_failure(exc)
+            raise
+        self._consecutive_status_failures = 0
+        return state
 
     async def prefetch_statuses(
         self,
@@ -850,7 +895,32 @@ class GbatchScheduler(Scheduler):
         jobs: list[Job],
         polling_counter: int = 0,
     ) -> dict[int, str] | None:
-        """Query Google Cloud Batch once for all active jobs' backend states."""
+        """Query Google Cloud Batch once for all active jobs' backend states.
+
+        The result distinguishes "no data" (``None``, returned when the list
+        query failed below the consecutive-failure limit) from "no matching
+        jobs" (``{}``, returned when there are no active jobs to query or the
+        list succeeded with no matches).
+
+        A transport failure is not silently absorbed: it is logged and recorded
+        toward :data:`MAX_CONSECUTIVE_STATUS_FAILURES` so repeated failures
+        cannot persist across ``list`` and per-job ``describe`` paths. Once the
+        limit is reached, a :class:`GBatchTransportError` is raised instead of
+        returning ``None``. A ``{}`` result never resets the failure counter.
+
+        Args:
+            jobs: All tracked jobs in the run.
+            polling_counter: Current polling sweep counter.
+
+        Returns:
+            ``{job.index: state}`` for matched active jobs, ``{}`` when there
+            are no active jobs to query or no matches, or ``None`` when the
+            list query failed below the consecutive-failure limit.
+
+        Raises:
+            GBatchTransportError: Consecutive status-transport failures reached
+                :data:`MAX_CONSECUTIVE_STATUS_FAILURES`.
+        """
         active = [
             job
             for job in jobs
@@ -871,6 +941,7 @@ class GbatchScheduler(Scheduler):
                 await (await self._client()).list_job_states()
             )
         except GBatchTransportError as exc:
+            self._record_status_failure(exc)
             logger.warning(
                 "/Sched-%s Failed to list jobs via %s (%s); "
                 "falling back to per-job status checks.",
@@ -888,6 +959,8 @@ class GbatchScheduler(Scheduler):
             jid_str = str(jid).strip()
             if jid_str and jid_str in by_jid:
                 result[job.index] = by_jid[jid_str]
+        if result:
+            self._consecutive_status_failures = 0
         return result
 
     async def job_fails_before_running(self, job: Job) -> bool:

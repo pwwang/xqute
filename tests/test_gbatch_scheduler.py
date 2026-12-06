@@ -19,7 +19,11 @@ from xqute.job import Job
 from xqute.schedulers import gbatch_scheduler as gbatch_mod
 from xqute.schedulers.gbatch_api import GBatchApiClient, GBatchApiError
 from xqute.schedulers.gbatch_cli import GBatchCliClient, GBatchCliError
-from xqute.schedulers.gbatch_scheduler import GbatchScheduler
+from xqute.schedulers.gbatch_scheduler import (
+    GbatchScheduler,
+    MAX_CONSECUTIVE_STATUS_FAILURES,
+)
+from xqute.schedulers.gbatch_transport import GBatchTransportError
 from xqute.defaults import JobStatus
 from xqute.utils import logger as xqute_logger
 
@@ -2370,3 +2374,92 @@ async def test_api_auto_probe_500_raises_without_cli_fallback(
             assert scheduler._api_client is None
         finally:
             await scheduler.cleanup()
+
+
+async def test_get_job_state_raises_on_generic_gcloud_failure(gcloud, monkeypatch):
+    """Generic gcloud describe failures raise GBatchCliError with stderr."""
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "describe")
+    client = GBatchCliClient(gcloud, PROJECT, LOCATION)
+    with pytest.raises(GBatchCliError) as exc_info:
+        await client.get_job_state("gbatch-generic-0")
+    assert exc_info.value.returncode == 2
+    assert "mock gcloud describe failed" in str(exc_info.value)
+
+
+async def test_get_job_state_returns_unknown_when_job_not_found(gcloud, monkeypatch):
+    """NOT_FOUND from gcloud describe returns UNKNOWN (guards _delete_job)."""
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "describe-not-found")
+    client = GBatchCliClient(gcloud, PROJECT, LOCATION)
+    assert await client.get_job_state("gbatch-absent-0") == "UNKNOWN"
+
+
+async def test_job_status_failures_are_bounded(gcloud, workdir, monkeypatch):
+    """Repeated _get_job_status failures stop at the limit and reset on success."""
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "describe")
+    scheduler = GbatchScheduler(
+        project=PROJECT,
+        location=LOCATION,
+        gcloud=gcloud,
+        workdir=workdir,
+        api="cli",
+    )
+    job = await scheduler.create_job(0, ["echo", "0"])
+    await job.set_jid("gbatch-bounded-0")
+
+    for attempt in range(1, MAX_CONSECUTIVE_STATUS_FAILURES):
+        with pytest.raises(GBatchCliError) as exc_info:
+            await scheduler._get_job_status(job)
+        assert "consecutive times" not in str(exc_info.value)
+        assert scheduler._consecutive_status_failures == attempt
+
+    with pytest.raises(GBatchTransportError) as limit_exc:
+        await scheduler._get_job_status(job)
+    msg = str(limit_exc.value)
+    assert f"{MAX_CONSECUTIVE_STATUS_FAILURES} consecutive times" in msg
+    assert "mock gcloud describe failed" in msg
+    assert isinstance(limit_exc.value.__cause__, GBatchCliError)
+    assert scheduler._consecutive_status_failures == MAX_CONSECUTIVE_STATUS_FAILURES
+
+    # A successful read resets the consecutive-failure counter.
+    monkeypatch.delenv("MOCK_GCLOUD_FAIL")
+    assert await scheduler._get_job_status(job) == "RUNNING"
+    assert scheduler._consecutive_status_failures == 0
+
+    # After reset, a single failure is below the limit again.
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "describe")
+    with pytest.raises(GBatchCliError) as after_reset:
+        await scheduler._get_job_status(job)
+    assert "consecutive times" not in str(after_reset.value)
+    assert scheduler._consecutive_status_failures == 1
+
+
+async def test_prefetch_failure_also_counts_toward_the_limit(
+    gcloud, workdir, monkeypatch
+):
+    """Repeated list_job_states failures hit the limit instead of returning None."""
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "list")
+    scheduler = GbatchScheduler(
+        project=PROJECT,
+        location=LOCATION,
+        gcloud=gcloud,
+        workdir=workdir,
+        api="cli",
+    )
+    job = await scheduler.create_job(0, ["echo", "0"])
+    await job.set_jid("gbatch-list-bounded-0")
+    await job.set_status(JobStatus.SUBMITTED)
+
+    for attempt in range(1, MAX_CONSECUTIVE_STATUS_FAILURES):
+        assert await scheduler.prefetch_job_states([job], polling_counter=0) is None
+        assert scheduler._consecutive_status_failures == attempt
+
+    # Returning {} (e.g. no active jobs) must not reset the counter.
+    assert await scheduler.prefetch_job_states([], polling_counter=0) == {}
+    assert scheduler._consecutive_status_failures == MAX_CONSECUTIVE_STATUS_FAILURES - 1
+
+    with pytest.raises(GBatchTransportError) as limit_exc:
+        await scheduler.prefetch_job_states([job], polling_counter=0)
+    msg = str(limit_exc.value)
+    assert f"{MAX_CONSECUTIVE_STATUS_FAILURES} consecutive times" in msg
+    assert "mock gcloud list failed" in msg
+    assert isinstance(limit_exc.value.__cause__, GBatchCliError)
