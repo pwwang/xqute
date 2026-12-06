@@ -297,15 +297,38 @@ class Xqute:
             self._completion_task = None
 
     async def _pause(self, seconds: float) -> None:
-        """Sleep up to `seconds`, waking early when `self._wake` is set."""
+        """Sleep up to `seconds`, returning early if a wakeup is signalled.
+
+        A wakeup signalled *before* this call, or at any point during it, must
+        not be lost. Callers check for a free slot or a poll condition and only
+        then pause; a job finishing in between raises a wakeup that has to
+        shorten the pause. Otherwise the loop sleeps a whole interval and the
+        pipeline stalls for latency it did not need.
+
+        Args:
+            seconds: Maximum time to sleep. Values ``<= 0`` return immediately
+                without yielding to the event loop.
+
+        Note:
+            When `self._wake` is `None` (no event loop wired up, for example
+            direct calls from tests), this is a plain sleep.
+        """
         if self._wake is None:
             await asyncio.sleep(seconds)
             return
-        self._wake.clear()
+        if self._wake.is_set():
+            # Consume a wakeup already signalled instead of discarding it.
+            self._wake.clear()
+            return
+        if seconds <= 0:
+            return
         try:
             await asyncio.wait_for(self._wake.wait(), timeout=seconds)
         except asyncio.TimeoutError:
-            pass
+            return
+        # The wait itself returning means we were woken; a concurrent pause
+        # may have cleared the flag first, so do not re-check it here.
+        self._wake.clear()
 
     async def _polling_jobs(self) -> None:
         """Polling the jobs to see if they are all done.
