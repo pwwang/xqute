@@ -403,7 +403,7 @@ xqute = Xqute(
         'project': 'your-project-id',
         'location': 'us-central1',
         'api': 'auto',              # 'auto' (default), 'rest', or 'cli'
-        'gcloud': '/path/to/gcloud',  # Passing 'gcloud' implies api='cli' unless api='rest' is set
+        'gcloud': '/path/to/gcloud',  # A custom path implies api='cli' unless api='rest' is set
 
         # Job configuration
         'taskGroups': [
@@ -448,15 +448,17 @@ xqute = Xqute(
 
 The `api` option controls how `GbatchScheduler` talks to Google Cloud Batch:
 
-- `'auto'` (default): Resolves the transport once at startup with one `jobs.get` probe (selecting `'cli'` directly when `gcloud` is passed explicitly or the `gcs` extra `aiohttp` / `gcloud-aio-auth` is not installed) and never changes afterwards. If the probe returns HTTP `401`/`403`, or ADC credentials cannot be obtained at all (for example, the GCE metadata server is unreachable because the code is not running on Google Cloud), it falls back to `'cli'` when `gcloud` is on `PATH`; the run then uses the `gcloud` identity instead of the ADC one. In either fallback, the CLI is verified once with `gcloud auth print-access-token`; if that fails, the error reports both the original failure and gcloud's own diagnostic. `'cli'` is never probed. Without `gcloud`, the error names both problems.
+- `'auto'` (default): Resolves the transport once at startup with one `jobs.get` probe (selecting `'cli'` directly when a non-default `gcloud` path is passed explicitly or the `gcs` extra `aiohttp` / `gcloud-aio-auth` is not installed) and never changes afterwards. If the probe returns HTTP `401`/`403`, or ADC credentials cannot be obtained at all (for example, the GCE metadata server is unreachable because the code is not running on Google Cloud), it falls back to `'cli'` when `gcloud` is on `PATH`; the run then uses the `gcloud` identity instead of the ADC one. In either fallback, the CLI is verified once with `gcloud auth print-access-token`; if that fails, the error reports both the original failure and gcloud's own diagnostic. `'cli'` is never probed. Without `gcloud`, the error names both problems.
 - `'rest'`: Pins the transport to the direct Google Cloud Batch v1 REST API and raises if the `gcs` extra is missing or ADC / the startup probe fails.
 - `'cli'`: Pins the transport to the `gcloud` CLI without constructing a REST client or running a probe.
 
-Passing an explicit `'gcloud': '/path/to/gcloud'` option implies `'cli'` unless `'api': 'rest'` is also specified.
+Passing a non-default `'gcloud': '/path/to/gcloud'` path implies `'cli'` unless `'api': 'rest'` is also specified. Passing the default binary name `'gcloud'` does not imply anything; use `'api': 'cli'` to force the CLI with the default binary.
 
 **Authentication differences:** CLI mode authenticates using the `gcloud` CLI's own active account and impersonation configuration (`gcloud config`), whereas REST mode uses Application Default Credentials (ADC — `GOOGLE_APPLICATION_CREDENTIALS`, `gcloud auth application-default login`, or GCE metadata). Because these two chains are independent, CLI and REST mode can resolve to different identities; running `gcloud auth login` alone does **not** configure ADC for REST mode.
 
-**IAM permissions:** Batched status polling calls `jobs.list` (requires `batch.jobs.list`), while per-job status checks call `jobs.get` (requires `batch.jobs.get`). If `jobs.list` is denied (e.g., HTTP `403`), xqute automatically falls back to per-job `jobs.get` calls on the same transport.
+**IAM permissions:** Status polling issues one indexed `jobs.get` per active job (requires `batch.jobs.get`). xqute never calls the project-wide `jobs.list` while polling: Cloud Batch applies its filter after paginating through the whole 60-day project history, so on a large project the call can run for hours. The cost of `jobs.get` scales with the number of active jobs in the run, not with project history. `list_job_states()` remains on both transports for API compatibility but is not used by the scheduler.
+
+A `SUBMITTED` job is checked for a pre-run failure once every 15 polling ticks (`submitted_recheck_interval`), because Cloud Batch VMs take about two minutes to boot. Other schedulers keep the default every-tick check.
 
 **Error reporting:** Both REST and CLI transports raise a `GBatchTransportError` (`GBatchApiError` or `GBatchCliError`) when job submission, cancellation, or deletion fails. Previously, CLI cancel and delete commands ignored non-zero `gcloud` exit codes and appeared to succeed; they now raise `GBatchCliError` with the exit code and stderr output. The one exception is deleting a job that does not exist: both transports treat that as success (matching the REST client's 404 handling), because xqute deletes a job before every submit and a brand-new job has nothing to delete.
 

@@ -91,6 +91,8 @@ class GBatchCliClient(GBatchTransport):
         location: GCP region/location (e.g. ``us-central1``).
     """
 
+    DEFAULT_CLI_TIMEOUT: float = 60.0
+
     def __init__(self, gcloud: str, project: str, location: str) -> None:
         self.gcloud = gcloud
         self.project = project
@@ -128,9 +130,14 @@ class GBatchCliClient(GBatchTransport):
         args: list[str],
         *,
         check: bool = False,
-        timeout: float | None = None,
+        timeout: float | None = DEFAULT_CLI_TIMEOUT,
     ) -> tuple[int, str, str]:
-        """Run a ``gcloud`` subcommand and return ``(returncode, stdout, stderr)``."""
+        """Run a ``gcloud`` subcommand and return ``(returncode, stdout, stderr)``.
+
+        ``timeout`` defaults to :attr:`DEFAULT_CLI_TIMEOUT` so a stalled CLI
+        cannot pin the polling loop forever. Pass ``None`` explicitly to opt
+        out of the timeout.
+        """
         try:
             proc = await asyncio.create_subprocess_exec(
                 self.gcloud,
@@ -195,6 +202,7 @@ class GBatchCliClient(GBatchTransport):
                     self.location,
                 ],
                 check=True,
+                timeout=120.0,
             )
         finally:
             try:
@@ -268,6 +276,11 @@ class GBatchCliClient(GBatchTransport):
 
     async def list_job_states(self) -> dict[str, str]:
         """List xqute-managed jobs via ``gcloud`` and return ``{jid: state}``.
+
+        Retained for API compatibility, but must not be used in a polling loop:
+        ``gcloud batch jobs list`` downloads the whole 60-day project history
+        and filters client-side, so it can run for hours on a large project.
+        Poll with per-job :meth:`get_job_state` instead.
 
         An empty mapping means ``gcloud`` listed successfully and there are no
         matching jobs; callers must not confuse an empty mapping with a
