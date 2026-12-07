@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import stat
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -482,13 +484,13 @@ async def test_list_failure_raises_batch_cli_error(gcloud, monkeypatch):
     assert "mock gcloud list failed" in exc_info.value.stderr
 
 
-async def test_cli_list_error_falls_back_in_prefetch_job_states(
+async def test_cli_describe_error_falls_back_in_prefetch_job_states(
     gcloud, workdir, tmp_path, monkeypatch
 ):
-    """list_job_states raising GBatchCliError makes prefetch_job_states return None."""
+    """A failing describe makes prefetch_job_states return None."""
     log_file = tmp_path / "gcloud.log"
     monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
-    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "list")
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "describe")
 
     scheduler = GbatchScheduler(
         project=PROJECT,
@@ -504,14 +506,59 @@ async def test_cli_list_error_falls_back_in_prefetch_job_states(
     prefetched = await scheduler.prefetch_job_states([job], polling_counter=0)
     assert prefetched is None
 
+    monkeypatch.delenv("MOCK_GCLOUD_FAIL")
     done = await scheduler.check_all_done([job], polling_counter=0)
     assert done is False
 
     calls = log_file.read_text(encoding="utf-8").splitlines()
-    assert any(c.startswith("batch jobs list") for c in calls)
+    assert not any(c.startswith("batch jobs list") for c in calls)
     assert any(
         c.startswith("batch jobs describe gbatch-cli-fb-0") for c in calls
     )
+
+
+async def test_cli_timeout_is_bounded_and_counted(workdir, tmp_path, monkeypatch):
+    """A hanging gcloud is killed, reaped, and counted instead of blocking forever."""
+    assert GBatchCliClient.DEFAULT_CLI_TIMEOUT == 60.0
+    default = inspect.signature(GBatchCliClient._run).parameters["timeout"].default
+    assert default == GBatchCliClient.DEFAULT_CLI_TIMEOUT
+
+    slow_gcloud = _make_script(
+        tmp_path, "gcloud_slow", "import time\ntime.sleep(30)\n"
+    )
+    # Shorten the effective default so the hang is proven without a 60 s wait;
+    # the production default itself is asserted above.
+    monkeypatch.setitem(GBatchCliClient._run.__kwdefaults__, "timeout", 0.2)
+
+    scheduler = GbatchScheduler(
+        project=PROJECT,
+        location=LOCATION,
+        gcloud=slow_gcloud,
+        workdir=workdir,
+        api="cli",
+    )
+    job = await scheduler.create_job(0, ["echo", "0"])
+    await job.set_jid("gbatch-timeout-0")
+
+    start = time.monotonic()
+    with pytest.raises(GBatchCliError) as exc_info:
+        await scheduler._get_job_status(job)
+    elapsed = time.monotonic() - start
+
+    assert "timed out after 0.2s" in str(exc_info.value)
+    assert elapsed < 5
+    assert scheduler._consecutive_status_failures == 1
+
+
+async def test_cli_explicit_none_timeout_opts_out(gcloud):
+    """timeout=None explicitly opts out of the default subprocess timeout."""
+    client = GBatchCliClient(gcloud, PROJECT, LOCATION)
+    returncode, stdout, stderr = await client._run(
+        ["batch", "jobs", "describe", "job-abc-0"], timeout=None
+    )
+    assert returncode == 0
+    assert "state: RUNNING" in stdout
+    assert stderr == ""
 
 
 async def test_scheduler_cli_kill_and_delete_propagate_batch_cli_error(
@@ -575,7 +622,8 @@ async def test_api_cli_uses_mock_gcloud_and_never_builds_rest_client(
 
     calls = log_file.read_text(encoding="utf-8").splitlines()
     assert any(c.startswith("batch jobs submit") for c in calls)
-    assert any(c.startswith("batch jobs list") for c in calls)
+    assert not any(c.startswith("batch jobs list") for c in calls)
+    assert any(c.startswith("batch jobs describe gbatch-cli-0") for c in calls)
 
 
 async def test_api_cli_builds_no_rest_client_and_zero_http_across_sweep(
@@ -612,4 +660,7 @@ async def test_api_cli_builds_no_rest_client_and_zero_http_across_sweep(
 
     assert done is False
     calls = log_file.read_text(encoding="utf-8").splitlines()
-    assert any(c.startswith("batch jobs list") for c in calls)
+    assert not any(c.startswith("batch jobs list") for c in calls)
+    assert any(
+        c.startswith("batch jobs describe gbatch-cli-sweep-0") for c in calls
+    )

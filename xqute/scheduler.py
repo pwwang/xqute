@@ -58,6 +58,9 @@ class Scheduler(ABC):
             that fail before the wrapped script updates status (e.g., resource
             allocation failures). Each iteration takes
             `xqute.defaults.SLEEP_INTERVAL_POLLING_JOBS`
+        submitted_recheck_interval: The number of polling iterations between
+            checks for a job that fails before running (while its status stays
+            `SUBMITTED`). Defaults to 1, meaning every iteration.
         cwd: The working directory for the job command wrapper
         **kwargs: Other arguments for the scheduler
     """
@@ -84,6 +87,9 @@ class Scheduler(ABC):
     name: str
     # The number of consumers to submit jobs in parallel
     submission_batch: int = DEFAULT_SUBMISSION_BATCH
+    # The number of polling iterations between checks for a job that fails
+    # before running. 1 keeps the historical every-iteration check.
+    submitted_recheck_interval: int = 1
     job_class: Type[Job] = Job
 
     def __init__(
@@ -463,7 +469,10 @@ class Scheduler(ABC):
                 flush=False,
             )
 
-        elif status == JobStatus.SUBMITTED:
+        elif (
+            status == JobStatus.SUBMITTED
+            and polling_counter % self.submitted_recheck_interval == 0
+        ):
             # Status keep being SUBMITTED
             # Check if the job fails before running
             if await self.job_fails_before_running(job):  # pragma: no cover
@@ -576,9 +585,14 @@ class Scheduler(ABC):
         self,
         jobs: List[Job],
         polling_counter: int = 0,
+        prefetched_statuses: dict[int, int] | None = None,
     ) -> dict[int, str] | None:
         """One coalesced backend-liveness query: {job.index: backend state},
         or None to fall back.
+
+        ``prefetched_statuses`` carries the on-disk statuses already read by
+        :meth:`prefetch_statuses`, so a scheduler can skip jobs whose status
+        has moved and will be transitioned without a backend query.
         """
         return None
 
@@ -607,7 +621,11 @@ class Scheduler(ABC):
         )
 
         prefetched_statuses = await self.prefetch_statuses(jobs, polling_counter)
-        prefetched_states = await self.prefetch_job_states(jobs, polling_counter)
+        prefetched_states = await self.prefetch_job_states(
+            jobs,
+            polling_counter,
+            prefetched_statuses=prefetched_statuses,
+        )
         self._prefetched_job_states = prefetched_states or {}
         try:
             for job in jobs:

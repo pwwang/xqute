@@ -21,7 +21,12 @@ class GBatchTransport(Protocol):
         ...  # pragma: no cover
 
     async def list_job_states(self) -> dict[str, str]:
-        """List xqute-managed jobs as a ``{jid: state}`` mapping."""
+        """List xqute-managed jobs as a ``{jid: state}`` mapping.
+
+        Retained for API compatibility, but must not be used in a polling loop:
+        Cloud Batch ``jobs.list`` scans the whole 60-day project history. Poll
+        with :meth:`get_job_state` instead.
+        """
         ...  # pragma: no cover
 
     async def cancel_job(self, jid: str) -> None:

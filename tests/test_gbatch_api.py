@@ -172,7 +172,7 @@ async def test_rest_get_job_requests_fields_and_parses_state(workdir):
             await scheduler.cleanup()
 
 
-async def test_rest_list_jobs_paginates_and_encodes_filter_once(workdir):
+async def test_rest_list_jobs_paginates_and_encodes_filter_once():
     """list_jobs follows nextPageToken across two pages and URL-encodes filter once."""
     requests_log = []
 
@@ -216,26 +216,10 @@ async def test_rest_list_jobs_paginates_and_encodes_filter_once(workdir):
         client = GBatchApiClient(
             PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
         )
-        scheduler = GbatchScheduler(
-            project=PROJECT,
-            location=LOCATION,
-            workdir=workdir,
-            api="rest",
-        )
-        scheduler._api_client = client
         try:
-            job0 = await scheduler.create_job(0, ["echo", "0"])
-            job1 = await scheduler.create_job(1, ["echo", "1"])
-            await job0.set_jid("j-0")
-            await job1.set_jid("j-1")
-            await job0.set_status(JobStatus.SUBMITTED)
-            await job1.set_status(JobStatus.SUBMITTED)
+            states = await client.list_job_states()
 
-            states = await scheduler.prefetch_job_states(
-                [job0, job1], polling_counter=0
-            )
-
-            assert states == {0: "RUNNING", 1: "SCHEDULED"}
+            assert states == {"j-0": "RUNNING", "j-1": "SCHEDULED"}
             assert len(requests_log) == 2
 
             for entry in requests_log:
@@ -253,13 +237,13 @@ async def test_rest_list_jobs_paginates_and_encodes_filter_once(workdir):
             assert "pageToken" not in requests_log[0]["query"]
             assert requests_log[1]["query"]["pageToken"] == "page-2-token"
         finally:
-            await scheduler.cleanup()
+            await client.close()
 
 
-async def test_rest_list_403_triggers_describe_fallback(
+async def test_rest_polling_uses_get_and_never_lists(
     gcloud, workdir, tmp_path, monkeypatch
 ):
-    """A 403 from list returns None and falls back to REST get_job, never CLI."""
+    """REST polling issues GET .../jobs/{jid} and zero jobs.list requests."""
     log_file = tmp_path / "gcloud.log"
     monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
     calls = []
@@ -313,14 +297,70 @@ async def test_rest_list_403_triggers_describe_fallback(
             await job.set_status(JobStatus.SUBMITTED)
 
             prefetched = await scheduler.prefetch_job_states([job], polling_counter=0)
-            assert prefetched is None
+            assert prefetched == {0: "FAILED"}
 
             done = await scheduler.check_all_done([job], polling_counter=0)
             assert done is True
             assert job._status == JobStatus.FAILED
             assert ("get", "xqute-permission-probe") in calls
             assert ("get", "j-denied-0") in calls
+            assert not any(kind == "list" for kind, _ in calls)
             assert not log_file.exists()
+        finally:
+            await scheduler.cleanup()
+
+
+async def test_rest_polling_gets_each_job_and_never_lists(workdir):
+    """Polling issues one GET per job and zero jobs.list requests."""
+    requests_log = []
+
+    async def handle_list(request: web.Request) -> web.Response:
+        requests_log.append(("list", request.path))
+        return web.json_response({"jobs": []})
+
+    async def handle_get(request: web.Request) -> web.Response:
+        jid = request.match_info["jid"]
+        requests_log.append(("get", jid))
+        return web.json_response(
+            {
+                "name": f"projects/{PROJECT}/locations/{LOCATION}/jobs/{jid}",
+                "status": {"state": "RUNNING"},
+            }
+        )
+
+    app = web.Application()
+    app.router.add_get(BASE_PATH, handle_list)
+    app.router.add_get(f"{BASE_PATH}/{{jid}}", handle_get)
+
+    async with TestServer(app) as server:
+        endpoint = str(server.make_url("")).rstrip("/")
+        scheduler = GbatchScheduler(
+            project=PROJECT,
+            location=LOCATION,
+            workdir=workdir,
+            api="rest",
+        )
+        scheduler._api_client = GBatchApiClient(
+            PROJECT, LOCATION, endpoint=endpoint, token=DummyToken()
+        )
+        scheduler._transport = "rest"
+        try:
+            job0 = await scheduler.create_job(0, ["echo", "0"])
+            job1 = await scheduler.create_job(1, ["echo", "1"])
+            await job0.set_jid("j-poll-0")
+            await job1.set_jid("j-poll-1")
+            await job0.set_status(JobStatus.SUBMITTED)
+            await job1.set_status(JobStatus.SUBMITTED)
+
+            states = await scheduler.prefetch_job_states(
+                [job0, job1], polling_counter=0
+            )
+
+            assert states == {0: "RUNNING", 1: "RUNNING"}
+            assert not any(kind == "list" for kind, _ in requests_log)
+            assert sorted(
+                jid for kind, jid in requests_log if kind == "get"
+            ) == ["j-poll-0", "j-poll-1"]
         finally:
             await scheduler.cleanup()
 

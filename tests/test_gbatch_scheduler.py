@@ -14,7 +14,7 @@ from panpath import PanPath
 from pathlib import Path
 from unittest.mock import patch
 
-from xqute import Xqute
+from xqute import Xqute, plugin
 from xqute.job import Job
 from xqute.schedulers import gbatch_scheduler as gbatch_mod
 from xqute.schedulers.gbatch_api import GBatchApiClient, GBatchApiError
@@ -1139,10 +1139,10 @@ async def test_prefetch_statuses_reads_active_without_mutating(gcloud, workdir):
     assert job3._status == JobStatus.INIT
 
 
-async def test_prefetch_job_states_batches_submitted_sweep(
+async def test_prefetch_job_states_describes_every_submitted_job(
     gcloud, workdir, tmp_path, monkeypatch
 ):
-    """One sweep over three SUBMITTED jobs issues 1 jobs list and 0 describe calls."""
+    """One sweep over three SUBMITTED jobs issues 0 list and 3 describe calls."""
     log_file = tmp_path / "gcloud.log"
     monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
     monkeypatch.setenv(
@@ -1180,14 +1180,19 @@ async def test_prefetch_job_states_batches_submitted_sweep(
     calls = log_file.read_text(encoding="utf-8").splitlines()
     list_calls = [c for c in calls if c.startswith("batch jobs list")]
     describe_calls = [c for c in calls if c.startswith("batch jobs describe")]
-    assert len(list_calls) == 1
-    assert len(describe_calls) == 0
+    assert len(list_calls) == 0
+    assert len(describe_calls) == 3
+    assert sorted(c.split()[3] for c in describe_calls) == [
+        "gbatch-aaa-0",
+        "gbatch-aaa-1",
+        "gbatch-aaa-2",
+    ]
 
 
-async def test_prefetch_job_states_missing_jid_falls_back_to_describe(
+async def test_prefetch_job_states_describes_jobs_with_disk_jids(
     gcloud, workdir, tmp_path, monkeypatch
 ):
-    """A job whose jid is absent from jobs list falls back to describe."""
+    """Every job with a jid file is described; a job without one is not."""
     log_file = tmp_path / "gcloud.log"
     monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
     monkeypatch.setenv(
@@ -1209,39 +1214,35 @@ async def test_prefetch_job_states_missing_jid_falls_back_to_describe(
     await job1.set_jid("gbatch-bbb-1")
     await job1.set_status(JobStatus.SUBMITTED)
 
-    done = await scheduler.check_all_done([job0, job1], polling_counter=0)
+    job2 = await scheduler.create_job(2, ["echo", "2"])
+    await job2.set_status(JobStatus.SUBMITTED)
+
+    done = await scheduler.check_all_done([job0, job1, job2], polling_counter=0)
 
     assert done is False
     calls = log_file.read_text(encoding="utf-8").splitlines()
     list_calls = [c for c in calls if c.startswith("batch jobs list")]
     describe_calls = [c for c in calls if c.startswith("batch jobs describe")]
-    assert len(list_calls) == 1
-    assert len(describe_calls) == 1
-    assert "gbatch-bbb-1" in describe_calls[0]
+    assert len(list_calls) == 0
+    assert len(describe_calls) == 2
+    assert sorted(c.split()[3] for c in describe_calls) == [
+        "gbatch-bbb-0",
+        "gbatch-bbb-1",
+    ]
 
 
-async def test_prefetch_job_states_list_failure_falls_back_to_describe(
+async def test_prefetch_job_states_describe_failure_returns_none(
     gcloud, workdir, tmp_path, monkeypatch
 ):
-    """When jobs list exits non-zero, prefetch returns None and describe runs."""
+    """When every describe exits non-zero, prefetch returns None."""
     log_file = tmp_path / "gcloud.log"
-    fail_list_gcloud = tmp_path / "gcloud_fail_list"
-    fail_list_gcloud.write_text(
-        "#!/bin/sh\n"
-        'if [ "$1" = "batch" ] && [ "$2" = "jobs" ] && [ "$3" = "list" ]; then\n'
-        '  echo "$@" >> "$MOCK_GCLOUD_LOG"\n'
-        "  exit 1\n"
-        "fi\n"
-        f'exec "{gcloud}" "$@"\n',
-        encoding="utf-8",
-    )
-    fail_list_gcloud.chmod(fail_list_gcloud.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "describe")
 
     scheduler = GbatchScheduler(
         project="test-project",
         location="us-central1",
-        gcloud=str(fail_list_gcloud),
+        gcloud=gcloud,
         workdir=workdir,
     )
     job = await scheduler.create_job(0, ["echo", "0"])
@@ -1251,8 +1252,13 @@ async def test_prefetch_job_states_list_failure_falls_back_to_describe(
     states = await scheduler.prefetch_job_states([job])
     assert states is None
     first_calls = log_file.read_text(encoding="utf-8").splitlines()
-    assert len([c for c in first_calls if c.startswith("batch jobs list")]) == 1
+    assert len([c for c in first_calls if c.startswith("batch jobs list")]) == 0
+    assert (
+        len([c for c in first_calls if c.startswith("batch jobs describe")]) == 1
+    )
 
+    # The backend recovers; the sweep then reports the job is still active.
+    monkeypatch.delenv("MOCK_GCLOUD_FAIL")
     log_file.write_text("", encoding="utf-8")
     done = await scheduler.check_all_done([job], polling_counter=0)
     assert done is False
@@ -1260,7 +1266,7 @@ async def test_prefetch_job_states_list_failure_falls_back_to_describe(
     calls = log_file.read_text(encoding="utf-8").splitlines()
     list_calls = [c for c in calls if c.startswith("batch jobs list")]
     describe_calls = [c for c in calls if c.startswith("batch jobs describe")]
-    assert len(list_calls) == 1
+    assert len(list_calls) == 0
     assert len(describe_calls) == 1
     assert "gbatch-ccc-0" in describe_calls[0]
 
@@ -1288,7 +1294,7 @@ async def test_prefetch_job_states_skips_subprocess_when_no_active_jobs(
 async def test_job_is_running_uses_prefetched_state_during_recheck(
     gcloud, workdir, tmp_path, monkeypatch
 ):
-    """RUNNING job recheck consults prefetched states without calling describe."""
+    """A recheck describes each RUNNING job once and reuses that result."""
     log_file = tmp_path / "gcloud.log"
     monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
     monkeypatch.setenv(
@@ -1317,15 +1323,21 @@ async def test_job_is_running_uses_prefetched_state_during_recheck(
     assert job0._status == JobStatus.RUNNING
     assert job1._status == JobStatus.FAILED
     calls = log_file.read_text(encoding="utf-8").splitlines()
-    assert len([c for c in calls if c.startswith("batch jobs list")]) == 1
-    assert len([c for c in calls if c.startswith("batch jobs describe")]) == 0
+    assert len([c for c in calls if c.startswith("batch jobs list")]) == 0
+    describe_calls = [c for c in calls if c.startswith("batch jobs describe")]
+    assert len(describe_calls) == 2
+    assert sorted(c.split()[3] for c in describe_calls) == [
+        "gbatch-ddd-0",
+        "gbatch-ddd-1",
+    ]
 
 
 async def test_prefetch_job_states_steady_state_cadence(
     gcloud, workdir, tmp_path, monkeypatch
 ):
     """Over 61 sweeps (counters 1..61) with 3 RUNNING jobs and recheck_interval=60,
-    gcloud is invoked exactly once (a single jobs list) and never on non-recheck sweeps.
+    the single recheck sweep describes each job once (3 describes) and
+    non-recheck sweeps make no gcloud calls.
     """
     log_file = tmp_path / "gcloud.log"
     monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
@@ -1370,16 +1382,20 @@ async def test_prefetch_job_states_steady_state_cadence(
         prev_count = len(calls)
 
     calls = log_file.read_text(encoding="utf-8").splitlines()
-    assert len(calls) == 1
-    assert calls[0].startswith("batch jobs list")
+    assert len(calls) == 3
+    assert all(c.startswith("batch jobs describe") for c in calls)
+    assert not any(c.startswith("batch jobs list") for c in calls)
+    assert sorted(c.split()[3] for c in calls) == [
+        "gbatch-cad-0",
+        "gbatch-cad-1",
+        "gbatch-cad-2",
+    ]
 
 
 async def test_prefetch_job_states_resumed_job_uses_disk_jid(
     gcloud, workdir, tmp_path, monkeypatch
 ):
-    """A resumed job (_jid=None, job.jid on disk) is included in the batched map
-    and causes zero describe calls on a recheck sweep.
-    """
+    """A resumed job (_jid=None, job.jid on disk) is described by its disk jid."""
     log_file = tmp_path / "gcloud.log"
     monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
     monkeypatch.setenv(
@@ -1403,12 +1419,217 @@ async def test_prefetch_job_states_resumed_job_uses_disk_jid(
 
     assert done is False
     assert job._status == JobStatus.RUNNING
-    assert job._jid is not None
     calls = log_file.read_text(encoding="utf-8").splitlines()
     list_calls = [c for c in calls if c.startswith("batch jobs list")]
     describe_calls = [c for c in calls if c.startswith("batch jobs describe")]
-    assert len(list_calls) == 1
-    assert len(describe_calls) == 0
+    assert len(list_calls) == 0
+    assert len(describe_calls) == 1
+    assert "gbatch-resumed-0" in describe_calls[0]
+
+
+async def test_polling_never_lists_and_queries_each_job_concurrently(
+    gcloud, workdir, monkeypatch
+):
+    """Polling never calls jobs.list; it describes each job, bounded by the limit."""
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=gcloud,
+        workdir=workdir,
+        recheck_interval=1,
+    )
+    limit = scheduler.status_prefetch_concurrency
+    num_jobs = max(12, limit * 3)
+    jobs = []
+    for i in range(num_jobs):
+        job = await scheduler.create_job(i, ["echo", str(i)])
+        await job.set_jid(f"gbatch-nolist-{i}")
+        # Mix SUBMITTED and RUNNING jobs; both are queried on this sweep.
+        status = JobStatus.SUBMITTED if i % 2 == 0 else JobStatus.RUNNING
+        await job.set_status(status)
+        jobs.append(job)
+
+    in_flight = 0
+    max_in_flight = 0
+
+    async def tracked_get_job_state(self, jid):
+        nonlocal in_flight, max_in_flight
+        in_flight += 1
+        max_in_flight = max(max_in_flight, in_flight)
+        try:
+            await asyncio.sleep(0.01)
+            return "RUNNING"
+        finally:
+            in_flight -= 1
+
+    async def forbidden_list(self):
+        raise AssertionError("jobs.list must not be used while polling")
+
+    monkeypatch.setattr(GBatchCliClient, "get_job_state", tracked_get_job_state)
+    monkeypatch.setattr(GBatchCliClient, "list_job_states", forbidden_list)
+
+    states = await scheduler.prefetch_job_states(jobs, polling_counter=0)
+
+    assert states == {job.index: "RUNNING" for job in jobs}
+    assert max_in_flight == limit
+
+
+async def test_transitioned_status_file_skips_backend_entirely(
+    gcloud, workdir, tmp_path, monkeypatch
+):
+    """An on-disk status that already moved transitions with zero backend calls."""
+    log_file = tmp_path / "gcloud.log"
+    monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
+
+    events = []
+
+    class Recorder:
+        @plugin.impl
+        async def on_job_started(self, scheduler, job):
+            events.append(("started", job.index))
+
+        @plugin.impl
+        async def on_job_succeeded(self, scheduler, job):
+            events.append(("succeeded", job.index))
+
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=gcloud,
+        workdir=workdir,
+    )
+    job = await scheduler.create_job(0, ["echo", "0"])
+    await job.set_jid("gbatch-skip-0")
+    await job.set_status(JobStatus.SUBMITTED)
+    await job.status_file.a_write_text(str(JobStatus.FINISHED))
+
+    with plugin.plugins_context([Recorder()]):
+        done = await scheduler.check_all_done([job], polling_counter=0)
+
+    assert done is True
+    assert job._status == JobStatus.FINISHED
+    assert events == [("started", 0), ("succeeded", 0)]
+    assert not log_file.exists()
+
+
+class _FakeRestClient:
+    """Minimal REST transport whose startup probe succeeds without network."""
+
+    def __init__(self, project, location):
+        self.project = project
+        self.location = location
+        self.closed = False
+
+    async def get_job(self, jid):
+        return None
+
+    async def close(self):
+        self.closed = True
+
+
+async def test_api_auto_default_gcloud_name_does_not_force_cli(
+    workdir, monkeypatch
+):
+    """gcloud='gcloud' is the default binary name, not an explicit CLI request."""
+    monkeypatch.setattr(
+        gbatch_mod,
+        "_import_gbatch_api",
+        lambda: (_FakeRestClient, GBatchApiError),
+    )
+
+    rest_scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud="gcloud",
+        workdir=workdir,
+        api="auto",
+    )
+    await rest_scheduler._resolve_transport()
+    assert rest_scheduler._transport == "rest"
+
+    custom_path_scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud="/custom/path/gcloud",
+        workdir=workdir,
+        api="auto",
+    )
+    await custom_path_scheduler._resolve_transport()
+    assert custom_path_scheduler._transport == "cli"
+
+    explicit_cli_scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud="gcloud",
+        workdir=workdir,
+        api="cli",
+    )
+    await explicit_cli_scheduler._resolve_transport()
+    assert explicit_cli_scheduler._transport == "cli"
+
+
+async def test_prefetch_partial_failure_keeps_success_and_resets_counter(
+    gcloud, workdir, monkeypatch
+):
+    """One describe fails and one succeeds: keep the success and reset failures."""
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=gcloud,
+        workdir=workdir,
+    )
+    job0 = await scheduler.create_job(0, ["echo", "0"])
+    await job0.set_jid("gbatch-partial-fail")
+    await job0.set_status(JobStatus.SUBMITTED)
+
+    job1 = await scheduler.create_job(1, ["echo", "1"])
+    await job1.set_jid("gbatch-partial-ok")
+    await job1.set_status(JobStatus.SUBMITTED)
+
+    scheduler._consecutive_status_failures = 2
+
+    async def flaky_get_job_state(self, jid):
+        if jid == "gbatch-partial-fail":
+            raise GBatchCliError(2, "mock gcloud describe failed")
+        return "RUNNING"
+
+    async def forbidden_list(self):
+        raise AssertionError("jobs.list must not be used while polling")
+
+    monkeypatch.setattr(GBatchCliClient, "get_job_state", flaky_get_job_state)
+    monkeypatch.setattr(GBatchCliClient, "list_job_states", forbidden_list)
+
+    states = await scheduler.prefetch_job_states([job0, job1], polling_counter=0)
+
+    assert states == {1: "RUNNING"}
+    assert scheduler._consecutive_status_failures == 0
+
+
+async def test_prefetch_job_states_transport_resolution_failure_returns_none(
+    gcloud, workdir, monkeypatch
+):
+    """A failed transport resolution returns None and is counted once."""
+    scheduler = GbatchScheduler(
+        project="test-project",
+        location="us-central1",
+        gcloud=gcloud,
+        workdir=workdir,
+    )
+    job = await scheduler.create_job(0, ["echo", "0"])
+    await job.set_jid("gbatch-resolve-fail-0")
+    await job.set_status(JobStatus.SUBMITTED)
+
+    async def failing_client(self):
+        raise GBatchTransportError("no transport")
+
+    monkeypatch.setattr(GbatchScheduler, "_client", failing_client)
+
+    assert await scheduler.prefetch_job_states([job], polling_counter=0) is None
+    assert scheduler._consecutive_status_failures == 1
+
+    # An empty sweep must not reset the counter.
+    assert await scheduler.prefetch_job_states([], polling_counter=0) == {}
+    assert scheduler._consecutive_status_failures == 1
 
 
 async def test_prefetch_statuses_respects_concurrency_limit(
@@ -1918,10 +2139,10 @@ async def test_missing_extra_and_invalid_api_mode(workdir, monkeypatch):
         )
 
 
-async def test_api_auto_403_on_list_keeps_rest_when_get_succeeds(
+async def test_api_auto_polls_over_rest_without_listing(
     gcloud, workdir, tmp_path, monkeypatch
 ):
-    """In api='auto', probe resolves to REST and 403 on list falls back to REST get."""
+    """In api='auto', the probe resolves to REST and polling uses per-job GET."""
     log_file = tmp_path / "gcloud.log"
     monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
     calls = []
@@ -1973,7 +2194,7 @@ async def test_api_auto_403_on_list_keeps_rest_when_get_succeeds(
 
             done = await scheduler.check_all_done([job], polling_counter=0)
             assert done is False
-            assert calls == ["probe", "list", "get"]
+            assert calls == ["probe", "get"]
             assert scheduler._transport == "rest"
             assert not log_file.exists()
         finally:
@@ -2189,7 +2410,9 @@ async def test_api_auto_probe_403_resolves_to_cli_with_no_further_http(
             assert http_calls == [("GET", f"{BASE_PATH}/xqute-permission-probe")]
 
             cli_calls = log_file.read_text(encoding="utf-8").splitlines()
-            assert any(c.startswith("batch jobs list") for c in cli_calls)
+            assert not any(
+                c.startswith("batch jobs list") for c in cli_calls
+            )
             assert any(c.startswith("batch jobs describe") for c in cli_calls)
         finally:
             await scheduler.cleanup()
@@ -2235,10 +2458,10 @@ async def test_api_rest_probe_failure_raises_and_never_touches_cli(
             await scheduler.cleanup()
 
 
-async def test_api_rest_zero_gcloud_across_sweep_including_failed_list(
+async def test_api_rest_zero_gcloud_across_sweep(
     gcloud, workdir, tmp_path, monkeypatch
 ):
-    """api='rest' makes zero gcloud calls across check_all_done even if list fails."""
+    """api='rest' makes zero gcloud calls across check_all_done."""
     log_file = tmp_path / "gcloud.log"
     monkeypatch.setenv("MOCK_GCLOUD_LOG", str(log_file))
     http_calls = []
@@ -2291,7 +2514,6 @@ async def test_api_rest_zero_gcloud_across_sweep_including_failed_list(
             assert job._status == JobStatus.FAILED
             assert http_calls == [
                 ("get", "xqute-permission-probe"),
-                ("list", BASE_PATH),
                 ("get", "j-rest-sweep-0"),
             ]
             assert not log_file.exists()
@@ -2436,8 +2658,8 @@ async def test_job_status_failures_are_bounded(gcloud, workdir, monkeypatch):
 async def test_prefetch_failure_also_counts_toward_the_limit(
     gcloud, workdir, monkeypatch
 ):
-    """Repeated list_job_states failures hit the limit instead of returning None."""
-    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "list")
+    """Repeated per-job status failures hit the limit instead of returning None."""
+    monkeypatch.setenv("MOCK_GCLOUD_FAIL", "describe")
     scheduler = GbatchScheduler(
         project=PROJECT,
         location=LOCATION,
@@ -2461,5 +2683,5 @@ async def test_prefetch_failure_also_counts_toward_the_limit(
         await scheduler.prefetch_job_states([job], polling_counter=0)
     msg = str(limit_exc.value)
     assert f"{MAX_CONSECUTIVE_STATUS_FAILURES} consecutive times" in msg
-    assert "mock gcloud list failed" in msg
+    assert "mock gcloud describe failed" in msg
     assert isinstance(limit_exc.value.__cause__, GBatchCliError)

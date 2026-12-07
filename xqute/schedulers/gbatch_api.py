@@ -89,6 +89,10 @@ class GBatchApiClient:
 
     _MAX_RETRIES = 3
     _RETRY_BASE_DELAY = 0.2
+    # Bound every request this client owns so a stalled connection fails fast
+    # and engages the retry / consecutive-failure machinery instead of pinning
+    # the polling loop for aiohttp's 300 s default.
+    DEFAULT_HTTP_TIMEOUT: float = 60.0
 
     def __init__(
         self,
@@ -119,7 +123,9 @@ class GBatchApiClient:
     def _get_session(self) -> aiohttp.ClientSession:
         """Return the pooled ClientSession, creating it lazily if needed."""
         if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession()
+            self._session = aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=self.DEFAULT_HTTP_TIMEOUT)
+            )
             self._owns_session = True
         return self._session
 
@@ -297,6 +303,11 @@ class GBatchApiClient:
 
     async def list_job_states(self) -> dict[str, str]:
         """List xqute-managed jobs and return a ``{jid: state}`` map.
+
+        Retained for API compatibility, but must not be used in a polling loop:
+        Cloud Batch ``jobs.list`` scans the whole 60-day project history, so it
+        is unsuitable for a recurring liveness check. Poll with per-job
+        :meth:`get_job_state` instead.
 
         Returns:
             Mapping from job ID to Cloud Batch state string.

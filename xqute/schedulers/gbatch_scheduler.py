@@ -116,9 +116,9 @@ class GbatchScheduler(Scheduler):
             (default), ``"rest"``, or ``"cli"``. ``"auto"`` resolves the
             transport once during ``post_init()`` and never switches
             afterwards; it selects ``"cli"`` without any network access when
-            ``gcloud`` is passed explicitly or the ``gcs`` extra is
-            unavailable. Otherwise it runs one REST probe and falls back to
-            ``"cli"`` when
+            a non-default ``gcloud`` path is passed explicitly or the ``gcs``
+            extra is unavailable. Otherwise it runs one REST probe and falls
+            back to ``"cli"`` when
 
             1. the probe returns HTTP 401/403 (credentials that ADC can load
                are not accepted) and ``gcloud`` is resolvable on ``PATH``, or
@@ -147,6 +147,10 @@ class GbatchScheduler(Scheduler):
     # conc=4 126 ms median / 129 ms mean (no stalls), conc=8 302 ms mean
     # (1 s tail spikes), conc=16/32 >1000 ms median.
     status_prefetch_concurrency = 4
+    # Cloud Batch VMs take about two minutes to boot, so checking every 1 s
+    # poll tick for a pre-run failure would issue ~120 gcloud describes per
+    # submitted job. Check once every 15 ticks instead.
+    submitted_recheck_interval = 15
 
     __slots__ = Scheduler.__slots__ + (
         "gcloud",
@@ -205,10 +209,14 @@ class GbatchScheduler(Scheduler):
                 "Use only one of them."
             )
 
-        self._gcloud_explicit: bool = (
-            "gcloud" in kwargs and kwargs["gcloud"] is not None
+        raw_gcloud = kwargs.pop("gcloud", None)
+        # The default binary name is not an explicit CLI choice: callers that
+        # forward ``gcloud="gcloud"`` from an argparse default must still let
+        # ``api="auto"`` select REST.
+        self._gcloud_explicit: bool = bool(
+            raw_gcloud and raw_gcloud != "gcloud"
         )
-        self.gcloud = kwargs.pop("gcloud", None) or "gcloud"
+        self.gcloud = raw_gcloud or "gcloud"
         self.api = api
         self.project = project
         self.location = location
@@ -507,9 +515,9 @@ class GbatchScheduler(Scheduler):
     async def _resolve_transport(self) -> None:
         """Resolve and lock the REST vs gcloud CLI transport once.
 
-        Selects ``"cli"`` immediately when ``api="cli"``, when ``gcloud`` was
-        passed explicitly, or when the ``gcs`` extra is unavailable. Otherwise
-        probes the REST transport once with ``jobs.get``.
+        Selects ``"cli"`` immediately when ``api="cli"``, when a non-default
+        ``gcloud`` path was passed explicitly, or when the ``gcs`` extra is
+        unavailable. Otherwise probes the REST transport once with ``jobs.get``.
 
         Under ``api="auto"`` the probe fails over to ``"cli"`` on HTTP 401/403,
         and also when ADC cannot be obtained at all (an ``aiohttp.ClientError``
@@ -894,73 +902,115 @@ class GbatchScheduler(Scheduler):
         self,
         jobs: list[Job],
         polling_counter: int = 0,
+        prefetched_statuses: dict[int, int] | None = None,
     ) -> dict[int, str] | None:
-        """Query Google Cloud Batch once for all active jobs' backend states.
+        """Query each active job's backend state with a per-job ``jobs.get``.
 
-        The result distinguishes "no data" (``None``, returned when the list
-        query failed below the consecutive-failure limit) from "no matching
-        jobs" (``{}``, returned when there are no active jobs to query or the
-        list succeeded with no matches).
+        A project-wide ``jobs.list`` is never used while polling: Cloud Batch
+        applies the filter after paginating through the whole 60-day project
+        history, which can take hours on a large project. A ``jobs.get`` is an
+        indexed lookup whose cost scales with the number of active jobs in this
+        run, not with project history.
+
+        Jobs whose on-disk status has already moved are skipped when
+        ``prefetched_statuses`` is given: ``_check_job_done()`` applies that
+        transition without a backend query. ``KILLING`` jobs are never queried.
+
+        The result distinguishes "no data" (``None``, returned when every
+        queried job failed below the consecutive-failure limit) from "nothing
+        to query" (``{}``). Individually failed jobs are omitted from the
+        returned mapping, so the caller's per-job fallback retries them.
 
         A transport failure is not silently absorbed: it is logged and recorded
-        toward :data:`MAX_CONSECUTIVE_STATUS_FAILURES` so repeated failures
-        cannot persist across ``list`` and per-job ``describe`` paths. Once the
-        limit is reached, a :class:`GBatchTransportError` is raised instead of
-        returning ``None``. A ``{}`` result never resets the failure counter.
+        toward :data:`MAX_CONSECUTIVE_STATUS_FAILURES`. Once the limit is
+        reached, a :class:`GBatchTransportError` is raised instead of returning
+        ``None``. If at least one query succeeds the counter is reset; a ``{}``
+        result never resets it.
 
         Args:
             jobs: All tracked jobs in the run.
             polling_counter: Current polling sweep counter.
+            prefetched_statuses: Optional on-disk statuses from
+                :meth:`prefetch_statuses`. When a job's on-disk status differs
+                from its in-memory status, it is skipped because the sweep will
+                apply the transition without a backend call.
 
         Returns:
-            ``{job.index: state}`` for matched active jobs, ``{}`` when there
-            are no active jobs to query or no matches, or ``None`` when the
-            list query failed below the consecutive-failure limit.
+            ``{job.index: state}`` for queried jobs that answered, ``{}`` when
+            no job needs a query, or ``None`` when every queried job failed
+            below the consecutive-failure limit.
 
         Raises:
             GBatchTransportError: Consecutive status-transport failures reached
                 :data:`MAX_CONSECUTIVE_STATUS_FAILURES`.
         """
-        active = [
-            job
-            for job in jobs
-            if job._status
-            in (JobStatus.SUBMITTED, JobStatus.RUNNING, JobStatus.KILLING)
-        ]
-        if not active:
-            return {}
+        to_query: list[Job] = []
+        for job in jobs:
+            if prefetched_statuses is not None:
+                disk_status = prefetched_statuses.get(job.index)
+                if disk_status is not None and disk_status != job._status:
+                    # _check_job_done() will transition from the prefetched
+                    # status without consulting the backend.
+                    continue
+            if job._status == JobStatus.SUBMITTED:
+                if polling_counter % self.submitted_recheck_interval == 0:
+                    to_query.append(job)
+            elif job._status == JobStatus.RUNNING:
+                if (polling_counter + 1) % self.recheck_interval == 0:
+                    to_query.append(job)
 
-        if not (
-            any(job._status == JobStatus.SUBMITTED for job in active)
-            or (polling_counter + 1) % self.recheck_interval == 0
-        ):
+        if not to_query:
             return {}
 
         try:
-            by_jid = (
-                await (await self._client()).list_job_states()
-            )
+            client = await self._client()
         except GBatchTransportError as exc:
             self._record_status_failure(exc)
             logger.warning(
-                "/Sched-%s Failed to list jobs via %s (%s); "
+                "/Sched-%s Failed to resolve the status transport (%s); "
                 "falling back to per-job status checks.",
                 self.name,
-                self._transport or "batch",
                 exc,
             )
             return None
 
-        result: dict[int, str] = {}
-        for job in active:
-            jid = job._jid or await job.get_jid()
-            if jid is None:
-                continue
-            jid_str = str(jid).strip()
-            if jid_str and jid_str in by_jid:
-                result[job.index] = by_jid[jid_str]
-        if result:
+        sem = asyncio.Semaphore(self.status_prefetch_concurrency)
+        failures: list[GBatchTransportError] = []
+        succeeded = 0
+
+        async def _query_one(job: Job) -> tuple[int, str | None]:
+            nonlocal succeeded
+            async with sem:
+                if not await job.jid_file.a_is_file():
+                    return job.index, "UNKNOWN"
+                # Do not rely on _jid, as it can be an obsolete job.
+                jid = (await job.jid_file.a_read_text()).strip()
+                try:
+                    state = await client.get_job_state(jid)
+                except GBatchTransportError as exc:
+                    failures.append(exc)
+                    return job.index, None
+                succeeded += 1
+                return job.index, state
+
+        pairs = await asyncio.gather(*(_query_one(job) for job in to_query))
+        result = {idx: state for idx, state in pairs if state is not None}
+
+        if failures:
+            if not succeeded:
+                self._record_status_failure(failures[-1])
+                logger.warning(
+                    "/Sched-%s Failed to query Cloud Batch status via %s "
+                    "(%s); falling back to per-job status checks.",
+                    self.name,
+                    self._transport or "batch",
+                    failures[-1],
+                )
+                return None
             self._consecutive_status_failures = 0
+        elif result:
+            self._consecutive_status_failures = 0
+
         return result
 
     async def job_fails_before_running(self, job: Job) -> bool:
