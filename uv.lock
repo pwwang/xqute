@@ -430,14 +430,14 @@ wheels = [
 
 [[package]]
 name = "argx"
-version = "0.4.6"
+version = "0.4.7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "python-simpleconf" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/27/a6/477de766eb596c46322b2dcc44aa9a367498b6c08439513e5b791bbe94f1/argx-0.4.6.tar.gz", hash = "sha256:14c7dbb399b19b07c865c17af7128e921852c09c95082229366317f261708f76", size = 151952, upload-time = "2026-11-29T00:06:28.669Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/eb/b2/3e9fe2762f9b0b44dd847ace5670017575dbacbf82baed2eb96ba4306274/argx-0.4.7.tar.gz", hash = "sha256:a216a1a8e70def8a886cb364fe878929eef2edfab25658af0b2d02b29ada4bc0", size = 152934, upload-time = "2026-12-05T22:05:14.164Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f0/d5/e4ea578ead3efacde8a0484458f5a385e721415586e39df7da0b2da7f646/argx-0.4.6-py3-none-any.whl", hash = "sha256:d7a6759104599ab3bd73a3b549d44a0b79db1c3add91ee36cf0446c9300fb500", size = 20175, upload-time = "2026-11-29T00:06:27.633Z" },
+    { url = "https://files.pythonhosted.org/packages/f7/2a/154964eff456d816298e472766d1167d07c3069e151a6a3cc5bfb8d8f4be/argx-0.4.7-py3-none-any.whl", hash = "sha256:720ec75ab516b64dd7d494ffe78a0a383b8832cbbcd82c5b6804fbeb420e8d3c", size = 20315, upload-time = "2026-12-05T22:05:13.24Z" },
 ]
 
 [[package]]
@@ -1721,7 +1721,8 @@ name = "diot"
 version = "0.3.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "inflection" },
+    { name = "inflection", version = "0.5.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "inflection", version = "0.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/6f/38/d6aa52e07b24cae99c753971440ef9e704e09a6d4c8b290152766da6118e/diot-0.3.6.tar.gz", hash = "sha256:8e3a05a835f5099d1f5f36dabcac5e5669db35acadd6c8430fd11810b6c54fd8", size = 97375, upload-time = "2026-11-26T06:35:38.414Z" }
 wheels = [
@@ -2109,9 +2110,29 @@ wheels = [
 name = "inflection"
 version = "0.5.1"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version == '3.10.*'",
+    "python_full_version < '3.10'",
+]
 sdist = { url = "https://files.pythonhosted.org/packages/e1/7e/691d061b7329bc8d54edbf0ec22fbfb2afe61facb681f9aaa9bff7a27d04/inflection-0.5.1.tar.gz", hash = "sha256:1a29730d366e996aaacffb2f1f1cb9593dc38e2ddd30c91250c6dde09ea9b417", size = 15091, upload-time = "2020-08-22T08:16:29.139Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/59/91/aa6bde563e0085a02a435aa99b49ef75b0a4b062635e606dab23ce18d720/inflection-0.5.1-py2.py3-none-any.whl", hash = "sha256:f38b2b640938a4f35ade69ac3d053042959b62a0f1076a5bbaa1b9526605a8a2", size = 9454, upload-time = "2020-08-22T08:16:27.816Z" },
+]
+
+[[package]]
+name = "inflection"
+version = "0.6.1"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.15' and platform_python_implementation != 'PyPy'",
+    "python_full_version >= '3.11.5' and platform_python_implementation == 'PyPy'",
+    "python_full_version >= '3.11.3' and python_full_version < '3.11.5'",
+    "python_full_version >= '3.11' and python_full_version < '3.11.3'",
+]
+sdist = { url = "https://files.pythonhosted.org/packages/96/7c/85712730c674063d104d4577b75e748a72ba1aa5239ff730d30c26aca8f0/inflection-0.6.1.tar.gz", hash = "sha256:8ae5f93bb0fc7c52afad1988f3730b3d8c56cde9dbc16effcd9b874310e3fdd3", size = 12196, upload-time = "2026-12-05T15:20:02.135Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/32/9d/e074e9f1a0acd0804e3f9666d80bf981ff80bc7d91d6d83ca47f59747880/inflection-0.6.1-py3-none-any.whl", hash = "sha256:5e42274ef4b166485d216e58972a06fd4e99bfcc6b4de24ae3ae00d7b0b033c3", size = 6287, upload-time = "2026-12-05T15:20:01.32Z" },
 ]
 
 [[package]]
@@ -3425,11 +3446,11 @@ wheels = [
 
 [[package]]
 name = "panpath"
-version = "0.5.0"
+version = "0.5.1"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/a0/ed/e810c93229b218686b6ca7067339bb211faeeacff1ad652243c55087636a/panpath-0.5.0.tar.gz", hash = "sha256:9a0c6467ef5a376bca78e3e328677c874e1040e15e7a240ac718e2ad233e0257", size = 798846, upload-time = "2026-12-01T02:19:07.704Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/df/38/9f60f7b5ffc416a6892656ba7408ff6e249c1dcfb23f94f92c629e8717f4/panpath-0.5.1.tar.gz", hash = "sha256:d56db8d49696074fd6d4f8db6216d927e4af932221bb4ceec59f02e98c3277f8", size = 804743, upload-time = "2026-12-06T15:04:34.298Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f5/20/39d001b1e9b9c2d4e703a754aa458952445cfe7e3cef667b632825dd2b45/panpath-0.5.0-py3-none-any.whl", hash = "sha256:e1488c109add194f7fbb848ee5d75eb2ead815bfce3845801e8daaa3cb55384d", size = 79106, upload-time = "2026-12-01T02:19:06.788Z" },
+    { url = "https://files.pythonhosted.org/packages/f7/cd/8324bdb4fd2dbd945544e17a33b564922182087ba89ec4c1ae6fda9b3b3f/panpath-0.5.1-py3-none-any.whl", hash = "sha256:1db57630ba3d8386bf9cf2c29511d22de207debefa89087ce8cb0cf24e19548f", size = 79924, upload-time = "2026-12-06T15:04:33.383Z" },
 ]
 
 [[package]]
