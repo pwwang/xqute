@@ -41,6 +41,7 @@ dev = [
     "ipykernel>=6.29.5",
     "backports-asyncio-runner>=1.1.0; python_version < '3.11'",
     "flake8>=7.3.0",
+    "hypothesis>=6.141.1",
 ]
 docs = [
     "mkapi-fix>=0.1.1",

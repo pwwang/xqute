@@ -1,0 +1,1158 @@
+{
+ "repo": "xqute",
+ "tests": [
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_cli_not_found_vs_access_failure",
+   "invariant": "CLI absence detection recognizes the real not-found message while treating permission or transport errors as failures rather than absent jobs.",
+   "primary_fix": "cc87c533cd84cb67f8f1a9a4ddf75702e97514b5",
+   "fix_commits": [
+    "cc87c533cd84cb67f8f1a9a4ddf75702e97514b5",
+    "16576890b7830ad17d3a10ae91f3cc8f649fbda9"
+   ],
+   "pre_fix_commit": "b34ad21ee0060d1a144e35833d04d8b7aab1c475",
+   "demonstrated": "confirmed: FAILED at pre-fix b34ad21ee0"
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_cli_command_argv_shapes",
+   "invariant": "GBatch GA command lines use the documented argument shapes, including cancelling by job name without extra positional arguments.",
+   "primary_fix": "e6a9fd74521fb22531d8e1efbb08d44015e84828",
+   "fix_commits": [
+    "e6a9fd74521fb22531d8e1efbb08d44015e84828",
+    "6535163f8010cae3f7e773ddc262a4a810b79c6c"
+   ],
+   "pre_fix_commit": "6535163f8010cae3f7e773ddc262a4a810b79c6c",
+   "demonstrated": "confirmed: FAILED at pre-fix 6535163f80"
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_cleanup_reuses_client_across_runs",
+   "invariant": "GbatchScheduler.cleanup closes only the transport while retaining a reusable API client for subsequent runs.",
+   "primary_fix": "e6a9fd74521fb22531d8e1efbb08d44015e84828",
+   "fix_commits": [
+    "e6a9fd74521fb22531d8e1efbb08d44015e84828"
+   ],
+   "pre_fix_commit": "6535163f8010cae3f7e773ddc262a4a810b79c6c",
+   "demonstrated": "confirmed: FAILED at pre-fix 6535163f80"
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_consecutive_status_failure_bound_and_reset",
+   "invariant": "Consecutive GBatch status failures are bounded at five before raising, and any successful query resets the failure counter.",
+   "primary_fix": "b34ad21ee0060d1a144e35833d04d8b7aab1c475",
+   "fix_commits": [
+    "b34ad21ee0060d1a144e35833d04d8b7aab1c475"
+   ],
+   "pre_fix_commit": "7e98df736cf0d703322e0381e6bb0b67fdeb33ac",
+   "demonstrated": "confirmed: FAILED at pre-fix 7e98df736c"
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_prefetch_scope_and_cadence",
+   "invariant": "Status prefetching queries only active, unmoved jobs and respects the configured cadence without calling list_job_states.",
+   "primary_fix": "6cd65107f16b9874b368d82ba47f4644131313fe",
+   "fix_commits": [
+    "6cd65107f16b9874b368d82ba47f4644131313fe",
+    "e186ddbf0612cad5cbb9e72edd6433608d040f1c"
+   ],
+   "pre_fix_commit": "1329a69fe8cda0bd46112e0b0efec6063c331712",
+   "demonstrated": "confirmed: FAILED at pre-fix 1329a69fe8"
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_lazy_client_resolution_when_post_init_skipped",
+   "invariant": "Calling _client() resolves and caches the transport even when a subclass skips post_init.",
+   "primary_fix": "2f338f9e07fb371d28ee4e4ae9903da0802a7ab5",
+   "fix_commits": [
+    "2f338f9e07fb371d28ee4e4ae9903da0802a7ab5"
+   ],
+   "pre_fix_commit": "5f2e8bc2828aa73b6e10ecf9117907a40b4a1655",
+   "demonstrated": "confirmed: FAILED at pre-fix 5f2e8bc282"
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_transport_resolution_fallback_and_verification",
+   "invariant": "Auto transport falls back to CLI only on ADC/auth errors and only after verifying gcloud is present and has a usable active account.",
+   "primary_fix": "7e98df736cf0d703322e0381e6bb0b67fdeb33ac",
+   "fix_commits": [
+    "7e98df736cf0d703322e0381e6bb0b67fdeb33ac",
+    "9914d0c79f008003d86ce8d9acaa3d7bb8a83942"
+   ],
+   "pre_fix_commit": "2f338f9e07fb371d28ee4e4ae9903da0802a7ab5",
+   "demonstrated": "confirmed: FAILED at pre-fix 2f338f9e07"
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_post_init_idempotent_and_mount_policy",
+   "invariant": "Repeated GbatchScheduler.post_init is idempotent, preserves user volumes and mount entries, and rejects read-only mounts.",
+   "primary_fix": "3e14df95dfc8e5303fa8ba0396e793fa10e0f32e",
+   "fix_commits": [
+    "3e14df95dfc8e5303fa8ba0396e793fa10e0f32e"
+   ],
+   "pre_fix_commit": "d37a1ba3faddbd6b4527a8f377cfa498255def0d",
+   "demonstrated": "confirmed: ERRORED at pre-fix d37a1ba3fa"
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_service_account_labels_are_bounded",
+   "invariant": "GBatch labels omit an email label, bound sacct to the 63-character local part, and preserve user labels.",
+   "primary_fix": "8ff088bcd9a9b7f2ec785df741234f812d1db233",
+   "fix_commits": [
+    "8ff088bcd9a9b7f2ec785df741234f812d1db233",
+    "7f336dae071e6c20c7e09b5f66173cedaf6e0531"
+   ],
+   "pre_fix_commit": "f8882c8cd1bb2a5fb6f56fa6244d093b171c8a50",
+   "demonstrated": "confirmed: ERRORED at pre-fix f8882c8cd1"
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_container_commands_include_entrypoint_and_script",
+   "invariant": "GBatch container job configs always set an entrypoint, include the wrapped script path, return a SpecPath, and do not mutate shared config.",
+   "primary_fix": "0461ec0f744d7a889f060f97bf106f7ce34788bb",
+   "fix_commits": [
+    "0461ec0f744d7a889f060f97bf106f7ce34788bb",
+    "8cffd60bc199354ec77c0050c10cbc251844c419"
+   ],
+   "pre_fix_commit": "9e7d6a2ba1998af6cb0479bc96fd6eab62ab3257",
+   "demonstrated": "confirmed: ERRORED at pre-fix 9e7d6a2ba1"
+  },
+  {
+   "nodeid": "tests/property/test_job_properties.py::test_job_env_uses_mounted_paths_and_metadata",
+   "invariant": "Job environment variables and metadata paths use mounted workdir/metadir paths while preserving user environment entries and command normalization.",
+   "primary_fix": "c2f116442957e7e42f23108bf5ce50d095704071",
+   "fix_commits": [
+    "c2f116442957e7e42f23108bf5ce50d095704071",
+    "c4dc8abe3803a1733b624a6c083eb1605d468bfe",
+    "bd2b463c5558c9848d0541c0c79a9184c9146ab2"
+   ],
+   "pre_fix_commit": "7f0e5bbff1114379b4ab8841511e603676d8d178",
+   "demonstrated": "confirmed: ERRORED at pre-fix 7f0e5bbff1"
+  },
+  {
+   "nodeid": "tests/property/test_job_properties.py::test_job_metadata_with_cloud_workdir_preserves_mounted_paths",
+   "invariant": "A cloud workdir keeps cloud SpecPath metadata locations while exposing mounted paths in job environment variables.",
+   "primary_fix": "c2f116442957e7e42f23108bf5ce50d095704071",
+   "fix_commits": [
+    "c2f116442957e7e42f23108bf5ce50d095704071",
+    "06debf1f1b3a5059a60bd08da80d87e3a2e674be",
+    "bd2b463c5558c9848d0541c0c79a9184c9146ab2"
+   ],
+   "pre_fix_commit": "7f0e5bbff1114379b4ab8841511e603676d8d178",
+   "demonstrated": "confirmed: ERRORED at pre-fix 7f0e5bbff1"
+  },
+  {
+   "nodeid": "tests/property/test_job_properties.py::test_job_status_flush_monotonic_and_atomic",
+   "invariant": "Status flushing is monotonic against the file on disk, updates atomically without leftover temp files, and handles corrupt file contents.",
+   "primary_fix": "3e14df95dfc8e5303fa8ba0396e793fa10e0f32e",
+   "fix_commits": [
+    "3e14df95dfc8e5303fa8ba0396e793fa10e0f32e",
+    "e6a9fd74521fb22531d8e1efbb08d44015e84828"
+   ],
+   "pre_fix_commit": "d37a1ba3faddbd6b4527a8f377cfa498255def0d",
+   "demonstrated": "confirmed: ERRORED at pre-fix d37a1ba3fa"
+  },
+  {
+   "nodeid": "tests/property/test_job_properties.py::test_job_rc_missing_or_corrupt_returns_sentinel",
+   "invariant": "Reading a missing, unreadable, or non-integer rc file yields -9 while valid integer values round-trip.",
+   "primary_fix": "5cd7b21da74517c86311c69f2c550352563e3bfa",
+   "fix_commits": [
+    "5cd7b21da74517c86311c69f2c550352563e3bfa"
+   ],
+   "pre_fix_commit": "aa9266f1505b6bbba623549f8ac7df9d2a1ee48d",
+   "demonstrated": "confirmed: ERRORED at pre-fix aa9266f150"
+  },
+  {
+   "nodeid": "tests/property/test_job_properties.py::test_job_get_status_refresh_skips_io_for_inactive",
+   "invariant": "Refreshing status for inactive jobs returns the cached status without touching the filesystem.",
+   "primary_fix": "e6638477f6f590766042ed5dd39e7e6cc7ba45f0",
+   "fix_commits": [
+    "e6638477f6f590766042ed5dd39e7e6cc7ba45f0"
+   ],
+   "pre_fix_commit": "8791b576356bda4cd32d83005fe86e0f8e28d83f",
+   "demonstrated": "confirmed: ERRORED at pre-fix 8791b57635"
+  },
+  {
+   "nodeid": "tests/property/test_job_properties.py::test_job_clean_retry_moves_metadata_isolated",
+   "invariant": "Job.clean moves existing metadata into the next retry trial or deletes it without touching unrelated files or other jobs.",
+   "primary_fix": "5dd8567cdfc29f96000557efa60a3e9513a87e3d",
+   "fix_commits": [
+    "5dd8567cdfc29f96000557efa60a3e9513a87e3d"
+   ],
+   "pre_fix_commit": "9dd3bf954b96e4e83515b0d4581eff832397c964",
+   "demonstrated": "confirmed: ERRORED at pre-fix 9dd3bf954b"
+  },
+  {
+   "nodeid": "tests/property/test_mounts_container_xqute.py::test_sanitize_mounts_modes_dedupe_and_validation",
+   "invariant": "sanitize_mounts parses mount modes, deduplicates identical mounts, rejects conflicting modes, and preserves unrelated host mounts.",
+   "primary_fix": "3e14df95dfc8e5303fa8ba0396e793fa10e0f32e",
+   "fix_commits": [
+    "3e14df95dfc8e5303fa8ba0396e793fa10e0f32e"
+   ],
+   "pre_fix_commit": "d37a1ba3faddbd6b4527a8f377cfa498255def0d",
+   "demonstrated": "confirmed: ERRORED at pre-fix d37a1ba3fa"
+  },
+  {
+   "nodeid": "tests/property/test_mounts_container_xqute.py::test_container_post_init_idempotent_and_volumes",
+   "invariant": "ContainerScheduler.post_init is idempotent and rebuilds unique mount volumes while preserving docker arguments.",
+   "primary_fix": "3e14df95dfc8e5303fa8ba0396e793fa10e0f32e",
+   "fix_commits": [
+    "3e14df95dfc8e5303fa8ba0396e793fa10e0f32e"
+   ],
+   "pre_fix_commit": "d37a1ba3faddbd6b4527a8f377cfa498255def0d",
+   "demonstrated": "confirmed: ERRORED at pre-fix d37a1ba3fa"
+  },
+  {
+   "nodeid": "tests/property/test_mounts_container_xqute.py::test_xqute_pause_preserves_pending_wakeup",
+   "invariant": "Xqute._pause consumes a pre-existing wakeup, returns immediately for non-positive durations, and wakes early when woken concurrently.",
+   "primary_fix": "b34ad21ee0060d1a144e35833d04d8b7aab1c475",
+   "fix_commits": [
+    "b34ad21ee0060d1a144e35833d04d8b7aab1c475",
+    "8f16eabf7c25b1f6b9a6b3bf8ca1b28da9f21e3b"
+   ],
+   "pre_fix_commit": "7e98df736cf0d703322e0381e6bb0b67fdeb33ac",
+   "demonstrated": "confirmed: FAILED at pre-fix 7e98df736c"
+  },
+  {
+   "nodeid": "tests/property/test_path_and_api.py::test_specpath_never_mounted_is_self_mounted_hashable",
+   "invariant": "A never-mounted SpecPath reports itself as mounted and remains hashable and equal to equivalent paths and derived children.",
+   "primary_fix": "bf44841fe1ebcd91dc10c9e5311b9fa84177ea26",
+   "fix_commits": [
+    "bf44841fe1ebcd91dc10c9e5311b9fa84177ea26",
+    "bd2b463c5558c9848d0541c0c79a9184c9146ab2"
+   ],
+   "pre_fix_commit": "1a8c1154cc9a23107e96bb2ffee191d393303af3",
+   "demonstrated": "confirmed: ERRORED at pre-fix 1a8c1154cc"
+  },
+  {
+   "nodeid": "tests/property/test_path_and_api.py::test_cloud_fspath_default_includes_username",
+   "invariant": "The default cloud fspath cache root includes the current username or uid fallback.",
+   "primary_fix": "58676068ddc7ce5cb95c7ff35d8d6dc31cd45fd7",
+   "fix_commits": [
+    "58676068ddc7ce5cb95c7ff35d8d6dc31cd45fd7"
+   ],
+   "pre_fix_commit": "c14d0516407e74869366b7ddc091e0115ada1185",
+   "demonstrated": "confirmed: ERRORED at pre-fix c14d051640"
+  },
+  {
+   "nodeid": "tests/property/test_path_and_api.py::test_public_api_exports_status_and_strategy",
+   "invariant": "xqute exports JobStatus and JobErrorStrategy at package level and lists both in __all__.",
+   "primary_fix": "defcfd9c8a71fa972ab352fb7d964ffd765655bd",
+   "fix_commits": [
+    "defcfd9c8a71fa972ab352fb7d964ffd765655bd"
+   ],
+   "pre_fix_commit": "318acc122cac6766d873b350742a99debfae976b",
+   "demonstrated": "confirmed: ERRORED at pre-fix 318acc122c"
+  },
+  {
+   "nodeid": "tests/property/test_schedulers_runtime.py::test_local_job_fails_before_running_predicate",
+   "invariant": "LocalScheduler fails a job before RUNNING exactly when the recorded jid is invalid/dead or its status file is missing or older than RUNNING.",
+   "primary_fix": "13bd371f1c81509250e11fb44595b3c5bfcf0991",
+   "fix_commits": [
+    "13bd371f1c81509250e11fb44595b3c5bfcf0991"
+   ],
+   "pre_fix_commit": "e6638477f6f590766042ed5dd39e7e6cc7ba45f0",
+   "demonstrated": "confirmed: ERRORED at pre-fix e6638477f6"
+  },
+  {
+   "nodeid": "tests/property/test_schedulers_runtime.py::test_local_submit_failure_reports_and_cleans_up",
+   "invariant": "An immediate local submit failure raises with index/rc/stderr details, clears process tracking, and leaves no bogus stdout.",
+   "primary_fix": "47d89860db5d7938c3e8ee2e9ab256b7e02317a9",
+   "fix_commits": [
+    "47d89860db5d7938c3e8ee2e9ab256b7e02317a9",
+    "810ad565829a0bd8ef05c8c552e9cac8c7000646",
+    "ddaf3ecc8173accd29d320b227e925f38773a0ae",
+    "0b15ca0e65a88f36516aca3f8370dedf0f08e422",
+    "7f50cf16359977f150c3d2e015d7708fb3df473f",
+    "3f607d3a43c8f78aa3e877f7c3e16cf7105fb95c",
+    "5214d58b09938d5fad066d9c97ca9346f4fd4702",
+    "1ed02da1d2b9c15a1776114c85334cacf6c559d7"
+   ],
+   "pre_fix_commit": "d21f3183424ec04704650310072a23ae409a5b26",
+   "demonstrated": "confirmed: ERRORED at pre-fix d21f318342"
+  },
+  {
+   "nodeid": "tests/property/test_schedulers_runtime.py::test_local_cleanup_keeps_running_child_and_closes_exited",
+   "invariant": "LocalScheduler cleanup closes only exited child transports, forgets all processes, and leaves still-running children open.",
+   "primary_fix": "7403d151cf8bb08e68c5e73f850104e9aaa1ec81",
+   "fix_commits": [
+    "7403d151cf8bb08e68c5e73f850104e9aaa1ec81"
+   ],
+   "pre_fix_commit": "9914d0c79f008003d86ce8d9acaa3d7bb8a83942",
+   "demonstrated": "confirmed: FAILED at pre-fix 9914d0c79f"
+  },
+  {
+   "nodeid": "tests/property/test_schedulers_runtime.py::test_container_submit_tracks_process_and_closes_on_exit",
+   "invariant": "ContainerScheduler tracks submitted subprocesses and closes their transports when they exit, cleaning up watchers.",
+   "primary_fix": "b34ad21ee0060d1a144e35833d04d8b7aab1c475",
+   "fix_commits": [
+    "b34ad21ee0060d1a144e35833d04d8b7aab1c475"
+   ],
+   "pre_fix_commit": "7e98df736cf0d703322e0381e6bb0b67fdeb33ac",
+   "demonstrated": "confirmed: FAILED at pre-fix 7e98df736c"
+  },
+  {
+   "nodeid": "tests/property/test_schedulers_runtime.py::test_ssh_job_is_running_handles_invalid_or_foreign_jid",
+   "invariant": "SshScheduler.job_is_running returns False for missing, malformed, or foreign jids without raising and strips valid pids before delegating.",
+   "primary_fix": "9dd3bf954b96e4e83515b0d4581eff832397c964",
+   "fix_commits": [
+    "9dd3bf954b96e4e83515b0d4581eff832397c964",
+    "474c8e4dda8000ca0d8be44cea37f4d7d67d48c2",
+    "10b76bddc2b6f6e607a985640a5a0e01ec37dfb2",
+    "5207839e19300dbcfd1fb1ce850557cb624087d9"
+   ],
+   "pre_fix_commit": "088557868e005dbd34a70cbcdbd0dcb26254fa6d",
+   "demonstrated": "confirmed: ERRORED at pre-fix 088557868e"
+  },
+  {
+   "nodeid": "tests/property/test_schedulers_runtime.py::test_ssh_client_connect_uses_control_master_auto",
+   "invariant": "SSH client connects with ControlMaster auto/ControlPath/ControlPersist and reuses the existing control socket without respawning.",
+   "primary_fix": "442e501cdeb6e528b0e56e42fb8f2a60d2850603",
+   "fix_commits": [
+    "442e501cdeb6e528b0e56e42fb8f2a60d2850603",
+    "87b95a2a4fc0c538d707f54ccef8868d5629c60f"
+   ],
+   "pre_fix_commit": "5dd8567cdfc29f96000557efa60a3e9513a87e3d",
+   "demonstrated": "confirmed: ERRORED at pre-fix 5dd8567cdf"
+  },
+  {
+   "nodeid": "tests/property/test_wrapper_and_scheduler.py::test_job_wrapper_template_order_and_rc_propagation",
+   "invariant": "The job wrapper template orders trap/cleanup before prescript and command, propagates rc, avoids set -e/sync, updates stdout atomically, and quotes paths/envs.",
+   "primary_fix": "1603d8dd525f597751a46f63c086cbae7b8e20be",
+   "fix_commits": [
+    "1603d8dd525f597751a46f63c086cbae7b8e20be",
+    "ab32acaa4e4f8c57cf3d1428ffaac828a525ff56",
+    "7144f319944d4a947789120eac23d1cb00f917a8",
+    "36efc763c0b69e8cd1715e56908526da2c3244f6",
+    "ac307fc425547b28fbbe1f173ee2f8d7e1a15bde",
+    "16b1ad331c4ef30c9f4f9e4567ad611052258a13",
+    "6600eba960a2bb5d36484092f8bc8ea9e74a5747",
+    "c0df24728e36c7943680fe985527b8ebd8b04723"
+   ],
+   "pre_fix_commit": "c38277ee8090e60453a426bca4d3921be1973f83",
+   "demonstrated": "confirmed: ERRORED at pre-fix c38277ee80"
+  },
+  {
+   "nodeid": "tests/property/test_wrapper_and_scheduler.py::test_jobcmd_plugin_hooks_receive_job",
+   "invariant": "on_jobcmd_init/prep/end plugin hooks receive the live Job object and their outputs are incorporated in the command flow.",
+   "primary_fix": "a30e87f4ed53ab299e09a3ed3e8371523279c04d",
+   "fix_commits": [
+    "a30e87f4ed53ab299e09a3ed3e8371523279c04d"
+   ],
+   "pre_fix_commit": "ec88cb255c73def576c32e782fed5db16920a802",
+   "demonstrated": "confirmed: ERRORED at pre-fix ec88cb255c"
+  },
+  {
+   "nodeid": "tests/property/test_wrapper_and_scheduler.py::test_retry_job_requeues_with_hook_and_cleans_metadata",
+   "invariant": "retry_job increments trial count, moves metadata to the retry trial directory, transitions to QUEUED, fires the queued hook, and resubmits.",
+   "primary_fix": "46b39a0d3ceb7da11a7131d2152b97c937d7d70f",
+   "fix_commits": [
+    "46b39a0d3ceb7da11a7131d2152b97c937d7d70f"
+   ],
+   "pre_fix_commit": "06e89bf22089981b10c3bc778e2cba79e3dcb991",
+   "demonstrated": "confirmed: ERRORED at pre-fix 06e89bf220"
+  },
+  {
+   "nodeid": "tests/property/test_wrapper_and_scheduler.py::test_submit_failure_marks_failed_logs_and_writes_traceback",
+   "invariant": "Submission failure marks the job FAILED with rc -2, persists a traceback to stderr, and logs one error naming the scheduler failure and stderr path.",
+   "primary_fix": "f2cc7b85bf407ee7c6cdfa1c49828331eb142379",
+   "fix_commits": [
+    "f2cc7b85bf407ee7c6cdfa1c49828331eb142379",
+    "1a2e85c144ecad6d84ac08a7d9f1d1bf067016ad"
+   ],
+   "pre_fix_commit": "81d36dd7238b22065c99febcf0f0c25c6ede2a34",
+   "demonstrated": "confirmed: FAILED at pre-fix 81d36dd723"
+  },
+  {
+   "nodeid": "tests/property/test_wrapper_and_scheduler.py::test_kill_running_jobs_continues_after_one_failure",
+   "invariant": "kill_running_jobs continues killing remaining active jobs after an individual job raises, leaving inactive jobs untouched and logging a warning.",
+   "primary_fix": "e6a9fd74521fb22531d8e1efbb08d44015e84828",
+   "fix_commits": [
+    "e6a9fd74521fb22531d8e1efbb08d44015e84828"
+   ],
+   "pre_fix_commit": "6535163f8010cae3f7e773ddc262a4a810b79c6c",
+   "demonstrated": "confirmed: FAILED at pre-fix 6535163f80"
+  },
+  {
+   "nodeid": "tests/property/test_wrapper_and_scheduler.py::test_check_job_done_forced_failure_reports_terminal",
+   "invariant": "A forced job failure reports done with FAILED status and rc -3 from initial SUBMITTED/RUNNING states.",
+   "primary_fix": "373dcaf7ca004128ff605a0df26bcb7dbe530269",
+   "fix_commits": [
+    "373dcaf7ca004128ff605a0df26bcb7dbe530269",
+    "aa1d7e27395a0704625bf661783ad295cfc3a43e",
+    "65de9f8164138d65fd8daf4abf7702ff9be3c4a2",
+    "4f01971dc1da536e2e6d40dd7181030ca66a9a78"
+   ],
+   "pre_fix_commit": "d9529cf409568ebfed1aa2f8f70f4252752a6388",
+   "demonstrated": "confirmed: FAILED at pre-fix d9529cf409"
+  },
+  {
+   "nodeid": "tests/property/test_wrapper_and_scheduler.py::test_check_job_done_running_false_negative_guarded_by_rc",
+   "invariant": "A RUNNING job reporting not-running is only failed when its rc file is still absent after the liveness check, preventing a race-induced false negative.",
+   "primary_fix": "ae6952c0655761e5a4a00bffb9b92b6c188d206d",
+   "fix_commits": [
+    "ae6952c0655761e5a4a00bffb9b92b6c188d206d"
+   ],
+   "pre_fix_commit": "12cc2744912bf582a148ceeb81cf1675616dc2d6",
+   "demonstrated": "confirmed: ERRORED at pre-fix 12cc274491"
+  },
+  {
+   "nodeid": "tests/property/test_wrapper_and_scheduler.py::test_slurm_cwd_option_conditional",
+   "invariant": "Slurm wrapper scripts use /bin/bash, include a hash-based job name, and emit a chdir directive only when cwd is defined without mutating config.",
+   "primary_fix": "8927f661b8f072726b7cfef34f77fd51d34fdb3b",
+   "fix_commits": [
+    "8927f661b8f072726b7cfef34f77fd51d34fdb3b"
+   ],
+   "pre_fix_commit": "16576890b7830ad17d3a10ae91f3cc8f649fbda9",
+   "demonstrated": "confirmed: ERRORED at pre-fix 16576890b7"
+  }
+ ],
+ "commits": [
+  {
+   "sha": "6cd65107f16b9874b368d82ba47f4644131313fe",
+   "date": "2026-12-06",
+   "subject": "fix(gbatch): bound and scope polling to active jobs (#11)",
+   "module": "xqute/scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_gbatch.py::test_gbatch_prefetch_scope_and_cadence",
+   "reason": null
+  },
+  {
+   "sha": "cc87c533cd84cb67f8f1a9a4ddf75702e97514b5",
+   "date": "2026-12-06",
+   "subject": "fix(gbatch): recognise the real \"was not found\" message for absent jobs",
+   "module": "xqute/schedulers/gbatch_cli.py",
+   "kind": "code",
+   "test": "tests/property/test_gbatch.py::test_gbatch_cli_not_found_vs_access_failure",
+   "reason": null
+  },
+  {
+   "sha": "b34ad21ee0060d1a144e35833d04d8b7aab1c475",
+   "date": "2026-12-05",
+   "subject": "fix: poll bounded, container subprocess tracking, and _pause wakeup (#10)",
+   "module": "xqute/schedulers/container_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_gbatch.py::test_gbatch_consecutive_status_failure_bound_and_reset",
+   "reason": null
+  },
+  {
+   "sha": "7e98df736cf0d703322e0381e6bb0b67fdeb33ac",
+   "date": "2026-12-05",
+   "subject": "feat: fall back to the gcloud CLI when ADC is unavailable and verify the gcloud CLI before falling back to it (#9)",
+   "module": "xqute/__init__.py",
+   "kind": "code",
+   "test": "tests/property/test_gbatch.py::test_gbatch_transport_resolution_fallback_and_verification",
+   "reason": null
+  },
+  {
+   "sha": "2f338f9e07fb371d28ee4e4ae9903da0802a7ab5",
+   "date": "2026-12-04",
+   "subject": "fix(gbatch): resolve the Batch transport lazily so post_init subclasses work",
+   "module": "xqute/schedulers/gbatch_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_gbatch.py::test_gbatch_lazy_client_resolution_when_post_init_skipped",
+   "reason": null
+  },
+  {
+   "sha": "f2cc7b85bf407ee7c6cdfa1c49828331eb142379",
+   "date": "2026-12-04",
+   "subject": "fix(scheduler): log job submission failures instead of failing silently (#8)",
+   "module": "xqute/scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_submit_failure_marks_failed_logs_and_writes_traceback",
+   "reason": null
+  },
+  {
+   "sha": "81d36dd7238b22065c99febcf0f0c25c6ede2a34",
+   "date": "2026-12-02",
+   "subject": "2.3.0 (#7)",
+   "module": "xqute/__init__.py",
+   "kind": "code",
+   "test": null,
+   "reason": "Release version bump only (2.3.0); no runtime behaviour change."
+  },
+  {
+   "sha": "e6a9fd74521fb22531d8e1efbb08d44015e84828",
+   "date": "2026-12-02",
+   "subject": "fix(gbatch): release blockers, GA cancel, matching signatures, and two status races (#6)",
+   "module": "xqute/schedulers/gbatch_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_gbatch.py::test_gbatch_cleanup_reuses_client_across_runs",
+   "reason": null
+  },
+  {
+   "sha": "6535163f8010cae3f7e773ddc262a4a810b79c6c",
+   "date": "2026-12-02",
+   "subject": "refactor(gbatch): unify the REST and CLI transports behind one interface (#5)",
+   "module": "xqute/schedulers/batch_api.py",
+   "kind": "code",
+   "test": "tests/property/test_gbatch.py::test_gbatch_cli_command_argv_shapes",
+   "reason": null
+  },
+  {
+   "sha": "7403d151cf8bb08e68c5e73f850104e9aaa1ec81",
+   "date": "2026-12-02",
+   "subject": "fix: close subprocess transports before loop teardown (#4)",
+   "module": "xqute/schedulers/container_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_schedulers_runtime.py::test_local_cleanup_keeps_running_child_and_closes_exited",
+   "reason": null
+  },
+  {
+   "sha": "9914d0c79f008003d86ce8d9acaa3d7bb8a83942",
+   "date": "2026-12-02",
+   "subject": "refactor: resolve gbatch REST vs CLI transport once in post_init (#3)",
+   "module": "xqute/schedulers/gbatch_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_gbatch.py::test_gbatch_transport_resolution_fallback_and_verification",
+   "reason": null
+  },
+  {
+   "sha": "e186ddbf0612cad5cbb9e72edd6433608d040f1c",
+   "date": "2026-12-02",
+   "subject": "perf(gbatch): one status query per sweep instead of one per job and add direct Cloud Batch v1 REST transport to GbatchScheduler(#2)",
+   "module": "xqute/schedulers/gbatch_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_gbatch.py::test_gbatch_prefetch_scope_and_cadence",
+   "reason": null
+  },
+  {
+   "sha": "373dcaf7ca004128ff605a0df26bcb7dbe530269",
+   "date": "2026-12-01",
+   "subject": "fix: report terminal status after forced failure; isolate timeout test workdirs",
+   "module": "xqute/scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_check_job_done_forced_failure_reports_terminal",
+   "reason": null
+  },
+  {
+   "sha": "3e14df95dfc8e5303fa8ba0396e793fa10e0f32e",
+   "date": "2026-12-01",
+   "subject": "fix: review fixes, monotonic status speedup, mount modes, and offline GCS tests (#1)",
+   "module": "setup.py",
+   "kind": "code",
+   "test": "tests/property/test_mounts_container_xqute.py::test_sanitize_mounts_modes_dedupe_and_validation",
+   "reason": null
+  },
+  {
+   "sha": "058c504b783fe13587df21a94b9bc85d3706fb65",
+   "date": "2026-10-09",
+   "subject": "fix(tests): add mock_bin_path to ContainerScheduler tests for improved isolation",
+   "module": "-",
+   "kind": "noncode",
+   "test": null,
+   "reason": "Tests-only change (adds mock_bin_path fixture for ContainerScheduler test isolation); no library runtime change."
+  },
+  {
+   "sha": "bf44841fe1ebcd91dc10c9e5311b9fa84177ea26",
+   "date": "2026-10-09",
+   "subject": "fix: handle never-mounted paths in SpecPath.mounted",
+   "module": "xqute/path.py",
+   "kind": "code",
+   "test": "tests/property/test_path_and_api.py::test_specpath_never_mounted_is_self_mounted_hashable",
+   "reason": null
+  },
+  {
+   "sha": "ac307fc425547b28fbbe1f173ee2f8d7e1a15bde",
+   "date": "2026-08-05",
+   "subject": "fix: use -f flag in mv command to prevent errors when moving files",
+   "module": "xqute/defaults.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_job_wrapper_template_order_and_rc_propagation",
+   "reason": null
+  },
+  {
+   "sha": "2932b27fdd2fce717cb3c0fc4bcedc7cb994aff4",
+   "date": "2026-08-05",
+   "subject": "fix: add ctrl_dir to SshScheduler server configuration in tests",
+   "module": "-",
+   "kind": "noncode",
+   "test": null,
+   "reason": "Tests-only change (adds ctrl_dir to SSH server test configuration); no library runtime change."
+  },
+  {
+   "sha": "f216003e62aade1206faabb9e7998871fc4073be",
+   "date": "2026-08-05",
+   "subject": "style: fix pyright/pylance errors",
+   "module": "xqute/path.py",
+   "kind": "code",
+   "test": null,
+   "reason": "Static typing/style cleanup for pyright/pylance only; no runtime behaviour change."
+  },
+  {
+   "sha": "13bd371f1c81509250e11fb44595b3c5bfcf0991",
+   "date": "2026-08-04",
+   "subject": "fix: fail local jobs whose wrapper dies before writing RUNNING",
+   "module": "xqute/schedulers/local_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_schedulers_runtime.py::test_local_job_fails_before_running_predicate",
+   "reason": null
+  },
+  {
+   "sha": "e6638477f6f590766042ed5dd39e7e6cc7ba45f0",
+   "date": "2026-08-04",
+   "subject": "fix: avoid duplicate job status transition in poller on slow filesystems",
+   "module": "xqute/job.py",
+   "kind": "code",
+   "test": "tests/property/test_job_properties.py::test_job_get_status_refresh_skips_io_for_inactive",
+   "reason": null
+  },
+  {
+   "sha": "c2f116442957e7e42f23108bf5ce50d095704071",
+   "date": "2026-08-04",
+   "subject": "fix: update environment variables to use mounted paths in Job class",
+   "module": "xqute/job.py",
+   "kind": "code",
+   "test": "tests/property/test_job_properties.py::test_job_env_uses_mounted_paths_and_metadata",
+   "reason": null
+  },
+  {
+   "sha": "0461ec0f744d7a889f060f97bf106f7ce34788bb",
+   "date": "2026-07-23",
+   "subject": "fix: ensure entrypoint is set for container in GbatchScheduler",
+   "module": "xqute/schedulers/gbatch_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_gbatch.py::test_gbatch_container_commands_include_entrypoint_and_script",
+   "reason": null
+  },
+  {
+   "sha": "16b1ad331c4ef30c9f4f9e4567ad611052258a13",
+   "date": "2026-07-13",
+   "subject": "fix: add space holder file management in case job has stuffed whole disk",
+   "module": "xqute/defaults.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_job_wrapper_template_order_and_rc_propagation",
+   "reason": null
+  },
+  {
+   "sha": "87b95a2a4fc0c538d707f54ccef8868d5629c60f",
+   "date": "2026-04-30",
+   "subject": "fix: replace stdout and stderr reading with communicate for better handling",
+   "module": "xqute/defaults.py",
+   "kind": "code",
+   "test": "tests/property/test_schedulers_runtime.py::test_ssh_client_connect_uses_control_master_auto",
+   "reason": null
+  },
+  {
+   "sha": "a14bb0b5694986ffd2cd5779093ca0d5e99e459a",
+   "date": "2026-04-30",
+   "subject": "fix: replace print statement with logger for job status check",
+   "module": "xqute/schedulers/ssh_scheduler/scheduler.py",
+   "kind": "code",
+   "test": null,
+   "reason": "Logging-only change replacing a print with logger for the SSH job status check; no functional invariant change."
+  },
+  {
+   "sha": "8927f661b8f072726b7cfef34f77fd51d34fdb3b",
+   "date": "2026-04-30",
+   "subject": "fix: conditionally set job chdir option if cwd is defined",
+   "module": "xqute/schedulers/slurm_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_slurm_cwd_option_conditional",
+   "reason": null
+  },
+  {
+   "sha": "16576890b7830ad17d3a10ae91f3cc8f649fbda9",
+   "date": "2026-04-30",
+   "subject": "fix: handle potential None match in job status retrieval",
+   "module": "xqute/schedulers/gbatch_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_gbatch.py::test_gbatch_cli_not_found_vs_access_failure",
+   "reason": null
+  },
+  {
+   "sha": "defcfd9c8a71fa972ab352fb7d964ffd765655bd",
+   "date": "2026-04-16",
+   "subject": "fix: update __all__ to include JobStatus and JobErrorStrategy",
+   "module": "xqute/__init__.py",
+   "kind": "code",
+   "test": "tests/property/test_path_and_api.py::test_public_api_exports_status_and_strategy",
+   "reason": null
+  },
+  {
+   "sha": "5cd7b21da74517c86311c69f2c550352563e3bfa",
+   "date": "2026-03-27",
+   "subject": "fix: handle exceptions when reading return code file",
+   "module": "xqute/job.py",
+   "kind": "code",
+   "test": "tests/property/test_job_properties.py::test_job_rc_missing_or_corrupt_returns_sentinel",
+   "reason": null
+  },
+  {
+   "sha": "ae6952c0655761e5a4a00bffb9b92b6c188d206d",
+   "date": "2026-03-17",
+   "subject": "fix: improve job polling logic to prevent false negatives in job status",
+   "module": "xqute/scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_check_job_done_running_false_negative_guarded_by_rc",
+   "reason": null
+  },
+  {
+   "sha": "1a2e85c144ecad6d84ac08a7d9f1d1bf067016ad",
+   "date": "2026-03-02",
+   "subject": "fix: use await for asynchronous file write in job failure handling",
+   "module": "xqute/scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_submit_failure_marks_failed_logs_and_writes_traceback",
+   "reason": null
+  },
+  {
+   "sha": "58676068ddc7ce5cb95c7ff35d8d6dc31cd45fd7",
+   "date": "2026-01-16",
+   "subject": "fix: import os and update DEFAULT_CLOUD_FSPATH to include username",
+   "module": "xqute/defaults.py",
+   "kind": "code",
+   "test": "tests/property/test_path_and_api.py::test_cloud_fspath_default_includes_username",
+   "reason": null
+  },
+  {
+   "sha": "8cffd60bc199354ec77c0050c10cbc251844c419",
+   "date": "2026-01-03",
+   "subject": "fix: return SpecPath for configuration file in GbatchScheduler",
+   "module": "xqute/schedulers/gbatch_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_gbatch.py::test_gbatch_container_commands_include_entrypoint_and_script",
+   "reason": null
+  },
+  {
+   "sha": "46b39a0d3ceb7da11a7131d2152b97c937d7d70f",
+   "date": "2025-12-29",
+   "subject": "fix: update job status transition to QUEUED and trigger job queued hook",
+   "module": "xqute/scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_retry_job_requeues_with_hook_and_cleans_metadata",
+   "reason": null
+  },
+  {
+   "sha": "06debf1f1b3a5059a60bd08da80d87e3a2e674be",
+   "date": "2025-12-28",
+   "subject": "fix: fix when metadir is given as cloud path",
+   "module": "xqute/defaults.py",
+   "kind": "code",
+   "test": "tests/property/test_job_properties.py::test_job_metadata_with_cloud_workdir_preserves_mounted_paths",
+   "reason": null
+  },
+  {
+   "sha": "ffe6e082f8288d9bb7a8676def7e89d7887dff56",
+   "date": "2025-12-15",
+   "subject": "fix: update shutdown cancellation method in CancelShutdownPlugin",
+   "module": "xqute/scheduler.py",
+   "kind": "code",
+   "test": null,
+   "reason": "Cancellation-path debug-log removal and explanatory comment only; no functional runtime change."
+  },
+  {
+   "sha": "8f16eabf7c25b1f6b9a6b3bf8ca1b28da9f21e3b",
+   "date": "2025-12-15",
+   "subject": "fix: enhance producer-consumer model with separate polling task and improved cancellation handling",
+   "module": "xqute/scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_mounts_container_xqute.py::test_xqute_pause_preserves_pending_wakeup",
+   "reason": null
+  },
+  {
+   "sha": "e797974afd6a4b02df6d9003c265292bb0587bae",
+   "date": "2025-12-13",
+   "subject": "fix: move completion log message to the end of run_until_complete method",
+   "module": "xqute/xqute.py",
+   "kind": "code",
+   "test": null,
+   "reason": "Logging-only ordering change moving the completion log message to the end of run_until_complete."
+  },
+  {
+   "sha": "aa1d7e27395a0704625bf661783ad295cfc3a43e",
+   "date": "2025-12-13",
+   "subject": "fix: update job status to FINISHED upon completion",
+   "module": "xqute/scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_check_job_done_forced_failure_reports_terminal",
+   "reason": null
+  },
+  {
+   "sha": "e8e559a39579ec9915a9a75226d7c42b81832d35",
+   "date": "2025-12-13",
+   "subject": "fix: increase sleep duration when hitting max forks to reduce polling overhead",
+   "module": "xqute/xqute.py",
+   "kind": "code",
+   "test": null,
+   "reason": "Performance tuning only: increases the sleep interval when at max forks; no correctness invariant change."
+  },
+  {
+   "sha": "1603d8dd525f597751a46f63c086cbae7b8e20be",
+   "date": "2025-09-25",
+   "subject": "fix: reorder prescript placement in job command wrapper to make sure failure is captured from prescript",
+   "module": "xqute/defaults.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_job_wrapper_template_order_and_rc_propagation",
+   "reason": null
+  },
+  {
+   "sha": "0b15ca0e65a88f36516aca3f8370dedf0f08e422",
+   "date": "2025-08-28",
+   "subject": "fix: improve job submission handling in LocalScheduler",
+   "module": "xqute/schedulers/local_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_schedulers_runtime.py::test_local_submit_failure_reports_and_cleans_up",
+   "reason": null
+  },
+  {
+   "sha": "7f50cf16359977f150c3d2e015d7708fb3df473f",
+   "date": "2025-08-27",
+   "subject": "fix: fix job submission in LocalScheduler and ContainerScheduler",
+   "module": "xqute/schedulers/container_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_schedulers_runtime.py::test_local_submit_failure_reports_and_cleans_up",
+   "reason": null
+  },
+  {
+   "sha": "8ff088bcd9a9b7f2ec785df741234f812d1db233",
+   "date": "2025-08-08",
+   "subject": "fix(gbatch_scheduler): update email label handling",
+   "module": "xqute/schedulers/gbatch_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_gbatch.py::test_gbatch_service_account_labels_are_bounded",
+   "reason": null
+  },
+  {
+   "sha": "7f336dae071e6c20c7e09b5f66173cedaf6e0531",
+   "date": "2025-08-08",
+   "subject": "fix(gbatch_scheduler): fix email/user label length limits",
+   "module": "xqute/schedulers/gbatch_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_gbatch.py::test_gbatch_service_account_labels_are_bounded",
+   "reason": null
+  },
+  {
+   "sha": "7144f319944d4a947789120eac23d1cb00f917a8",
+   "date": "2025-07-23",
+   "subject": "fix: remove unnecessary sync command, which causes hanging sometimes,  from job cleanup in job script wrapper template",
+   "module": "xqute/defaults.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_job_wrapper_template_order_and_rc_propagation",
+   "reason": null
+  },
+  {
+   "sha": "9cca1d978ffd123d9b994166130fa3af13aa97ae",
+   "date": "2025-02-26",
+   "subject": "style: fix type annotations (checked by mypy)",
+   "module": "xqute/schedulers/local_scheduler.py",
+   "kind": "code",
+   "test": null,
+   "reason": "Static type-annotation cleanup checked by mypy only; no runtime behaviour change."
+  },
+  {
+   "sha": "1ed02da1d2b9c15a1776114c85334cacf6c559d7",
+   "date": "2025-02-26",
+   "subject": "fix: update job submission logic to handle mounted script paths and job status checks",
+   "module": "xqute/schedulers/gbatch_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_schedulers_runtime.py::test_local_submit_failure_reports_and_cleans_up",
+   "reason": null
+  },
+  {
+   "sha": "65de9f8164138d65fd8daf4abf7702ff9be3c4a2",
+   "date": "2025-02-25",
+   "subject": "fix: handle exceptions for jid file unlinking on cloud paths",
+   "module": "xqute/scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_check_job_done_forced_failure_reports_terminal",
+   "reason": null
+  },
+  {
+   "sha": "31cb8aca713a50d5a33896da514fe8dde387f838",
+   "date": "2025-02-25",
+   "subject": "fix: update _Path class to use platform-specific path types for python3.12-",
+   "module": "xqute/utils.py",
+   "kind": "code",
+   "test": null,
+   "reason": "Python-version-specific path typing alias change (_Path); superseded by the later path refactor and no current behavioural invariant."
+  },
+  {
+   "sha": "4f01971dc1da536e2e6d40dd7181030ca66a9a78",
+   "date": "2025-02-25",
+   "subject": "fix: make sure remove_jid_after_done works in all cases for cloud jib files",
+   "module": "xqute/scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_check_job_done_forced_failure_reports_terminal",
+   "reason": null
+  },
+  {
+   "sha": "bd2b463c5558c9848d0541c0c79a9184c9146ab2",
+   "date": "2025-02-24",
+   "subject": "fix: replace cloudpathlib with yunpath for path handling consistency (0.8.0)",
+   "module": "xqute/job.py",
+   "kind": "code",
+   "test": "tests/property/test_path_and_api.py::test_specpath_never_mounted_is_self_mounted_hashable",
+   "reason": null
+  },
+  {
+   "sha": "c4dc8abe3803a1733b624a6c083eb1605d468bfe",
+   "date": "2025-02-22",
+   "subject": "fix: rename remote_metadir to mounted_metadir for consistency across job handling",
+   "module": "xqute/defaults.py",
+   "kind": "code",
+   "test": "tests/property/test_job_properties.py::test_job_env_uses_mounted_paths_and_metadata",
+   "reason": null
+  },
+  {
+   "sha": "77c6e339eee94733a6159787cd8f9f8ad4bdd86d",
+   "date": "2025-02-22",
+   "subject": "fix: update job instantiation to use job_class in GbatchScheduler",
+   "module": "xqute/schedulers/gbatch_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_gbatch.py::test_gbatch_container_commands_include_entrypoint_and_script",
+   "reason": null
+  },
+  {
+   "sha": "2d1e7ac95eb5ba040ad967f99adab8bbcc226839",
+   "date": "2025-02-22",
+   "subject": "fix: update job ID assignment in GbatchScheduler and improve job name handling",
+   "module": "xqute/schedulers/gbatch_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_gbatch.py::test_gbatch_container_commands_include_entrypoint_and_script",
+   "reason": null
+  },
+  {
+   "sha": "279b6b013b975273558910b1471ad01b53edcd78",
+   "date": "2025-02-21",
+   "subject": "fix: disable build dependency for deploy job in GitHub Actions",
+   "module": "-",
+   "kind": "noncode",
+   "test": null,
+   "reason": "Build/CI configuration change for the deploy GitHub Actions job only; no runtime code touched."
+  },
+  {
+   "sha": "8bd9aedba56cca91574da9df5a4f4dd2f09bd797",
+   "date": "2025-02-21",
+   "subject": "fix: prevent builds from running on tag references",
+   "module": "-",
+   "kind": "noncode",
+   "test": null,
+   "reason": "CI configuration change preventing builds on tag references only; no runtime code touched."
+  },
+  {
+   "sha": "6600eba960a2bb5d36484092f8bc8ea9e74a5747",
+   "date": "2025-02-21",
+   "subject": "fix: remove -e in script wrapper template",
+   "module": "xqute/defaults.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_job_wrapper_template_order_and_rc_propagation",
+   "reason": null
+  },
+  {
+   "sha": "a30e87f4ed53ab299e09a3ed3e8371523279c04d",
+   "date": "2025-02-20",
+   "subject": "fix: fix job not passed to jobcmd plugin hooks",
+   "module": "xqute/defaults.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_jobcmd_plugin_hooks_receive_job",
+   "reason": null
+  },
+  {
+   "sha": "ec88cb255c73def576c32e782fed5db16920a802",
+   "date": "2025-02-20",
+   "subject": "style: fix type annotations and add py.typed",
+   "module": "xqute/job.py",
+   "kind": "code",
+   "test": null,
+   "reason": "Static type-annotation cleanup and py.typed marker only; no runtime behaviour change."
+  },
+  {
+   "sha": "df7281021188886202ed50831bf196f200b20384",
+   "date": "2025-01-30",
+   "subject": "test: fix tests for refactoring",
+   "module": "xqute/__main__.py",
+   "kind": "code",
+   "test": null,
+   "reason": "Test-suite fix accompanying an internal refactor across modules; no single distinct bug-fix runtime invariant is isolated by this commit."
+  },
+  {
+   "sha": "a1139085dba3f270dd00e10804e4822710c06701",
+   "date": "2025-01-29",
+   "subject": "fix: correct pragma comment for code coverage exclusion in job killing logic",
+   "module": "xqute/scheduler.py",
+   "kind": "code",
+   "test": null,
+   "reason": "Coverage pragma comment correction in job-killing logic only; no runtime behaviour change."
+  },
+  {
+   "sha": "285aebf001c422685940b155e628c71161aa5f93",
+   "date": "2025-01-29",
+   "subject": "fix: update build workflow to install optional google-cloud-storage dependency and remove Google credentials setup",
+   "module": "-",
+   "kind": "noncode",
+   "test": null,
+   "reason": "Build workflow configuration change (install optional dependency, remove credential setup) only; no runtime code touched."
+  },
+  {
+   "sha": "442e501cdeb6e528b0e56e42fb8f2a60d2850603",
+   "date": "2025-01-22",
+   "subject": "fix: update SSH control master option to 'auto' for improved connection handling",
+   "module": "xqute/schedulers/ssh_scheduler/client.py",
+   "kind": "code",
+   "test": "tests/property/test_schedulers_runtime.py::test_ssh_client_connect_uses_control_master_auto",
+   "reason": null
+  },
+  {
+   "sha": "5dd8567cdfc29f96000557efa60a3e9513a87e3d",
+   "date": "2025-01-21",
+   "subject": "fix: correct file path handling in cleanup process of Job class",
+   "module": "xqute/job.py",
+   "kind": "code",
+   "test": "tests/property/test_job_properties.py::test_job_clean_retry_moves_metadata_isolated",
+   "reason": null
+  },
+  {
+   "sha": "9dd3bf954b96e4e83515b0d4581eff832397c964",
+   "date": "2025-01-21",
+   "subject": "fix: fix error when jid file was generated by a different scheduler from previous run for SshScheduler",
+   "module": "xqute/schedulers/ssh_scheduler/scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_schedulers_runtime.py::test_ssh_job_is_running_handles_invalid_or_foreign_jid",
+   "reason": null
+  },
+  {
+   "sha": "474c8e4dda8000ca0d8be44cea37f4d7d67d48c2",
+   "date": "2025-01-21",
+   "subject": "fix: update job submission format and improve error handling in SSH scheduler",
+   "module": "xqute/scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_schedulers_runtime.py::test_ssh_job_is_running_handles_invalid_or_foreign_jid",
+   "reason": null
+  },
+  {
+   "sha": "ddaf3ecc8173accd29d320b227e925f38773a0ae",
+   "date": "2025-01-21",
+   "subject": "fix: improve error messaging for job submission failures in LocalScheduler",
+   "module": "xqute/schedulers/local_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_schedulers_runtime.py::test_local_submit_failure_reports_and_cleans_up",
+   "reason": null
+  },
+  {
+   "sha": "810ad565829a0bd8ef05c8c552e9cac8c7000646",
+   "date": "2025-01-21",
+   "subject": "fix: improve error handling and messaging in LocalScheduler",
+   "module": "xqute/schedulers/local_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_schedulers_runtime.py::test_local_submit_failure_reports_and_cleans_up",
+   "reason": null
+  },
+  {
+   "sha": "47d89860db5d7938c3e8ee2e9ab256b7e02317a9",
+   "date": "2025-01-17",
+   "subject": "fix: handle immediate job submission failures in local scheduler",
+   "module": "xqute/schedulers/local_scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_schedulers_runtime.py::test_local_submit_failure_reports_and_cleans_up",
+   "reason": null
+  },
+  {
+   "sha": "1af4f3792f0c219420b1dd58c7269cc0f5904b04",
+   "date": "2024-08-16",
+   "subject": "fix: set a default when no cmd is given for a job",
+   "module": "xqute/job.py",
+   "kind": "code",
+   "test": null,
+   "reason": "Superseded: current Job requires cmd; the old default-cmd behaviour no longer exists in the current code."
+  },
+  {
+   "sha": "3f607d3a43c8f78aa3e877f7c3e16cf7105fb95c",
+   "date": "2024-08-03",
+   "subject": "fix: fix proc being recycled too soon to start the real job for local_scheduler",
+   "module": "xqute/defaults.py",
+   "kind": "code",
+   "test": "tests/property/test_schedulers_runtime.py::test_local_submit_failure_reports_and_cleans_up",
+   "reason": null
+  },
+  {
+   "sha": "c0df24728e36c7943680fe985527b8ebd8b04723",
+   "date": "2024-07-31",
+   "subject": "chore: fix a typo in the job cmd wrapper template",
+   "module": "xqute/defaults.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_job_wrapper_template_order_and_rc_propagation",
+   "reason": null
+  },
+  {
+   "sha": "36efc763c0b69e8cd1715e56908526da2c3244f6",
+   "date": "2024-07-31",
+   "subject": "fix: create stdout and stderr files when job starts",
+   "module": "xqute/defaults.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_job_wrapper_template_order_and_rc_propagation",
+   "reason": null
+  },
+  {
+   "sha": "5214d58b09938d5fad066d9c97ca9346f4fd4702",
+   "date": "2024-07-31",
+   "subject": "fix: fix real command not run for local scheduler for python < 3.12",
+   "module": "xqute/defaults.py",
+   "kind": "code",
+   "test": "tests/property/test_schedulers_runtime.py::test_local_submit_failure_reports_and_cleans_up",
+   "reason": null
+  },
+  {
+   "sha": "fa005ea92016c89011248f6f1661c91116e907bc",
+   "date": "2024-07-30",
+   "subject": "style: fix styles",
+   "module": "xqute/schedulers/local_scheduler.py",
+   "kind": "code",
+   "test": null,
+   "reason": "Static style/formatting cleanup only; no runtime behaviour change."
+  },
+  {
+   "sha": "ab32acaa4e4f8c57cf3d1428ffaac828a525ff56",
+   "date": "2023-06-16",
+   "subject": "Fix wrapped script not exit with correct rc",
+   "module": "xqute/defaults.py",
+   "kind": "code",
+   "test": "tests/property/test_wrapper_and_scheduler.py::test_job_wrapper_template_order_and_rc_propagation",
+   "reason": null
+  },
+  {
+   "sha": "5207839e19300dbcfd1fb1ce850557cb624087d9",
+   "date": "2023-04-12",
+   "subject": "\u2705 Fix tests for ssh scheduler",
+   "module": "xqute/schedulers/ssh_scheduler/__init__.py",
+   "kind": "code",
+   "test": "tests/property/test_schedulers_runtime.py::test_ssh_job_is_running_handles_invalid_or_foreign_jid",
+   "reason": null
+  },
+  {
+   "sha": "10b76bddc2b6f6e607a985640a5a0e01ec37dfb2",
+   "date": "2023-04-12",
+   "subject": "\ud83d\udc1b Fix ssh scheduler",
+   "module": "xqute/scheduler.py",
+   "kind": "code",
+   "test": "tests/property/test_schedulers_runtime.py::test_ssh_job_is_running_handles_invalid_or_foreign_jid",
+   "reason": null
+  },
+  {
+   "sha": "89a09a84c93efda53f976966386ac4b5f949cf2a",
+   "date": "2023-04-12",
+   "subject": "\ud83d\udea8 Fix linting issues",
+   "module": "xqute/defaults.py",
+   "kind": "code",
+   "test": null,
+   "reason": "Linting/static analysis cleanup only; no runtime behaviour change."
+  },
+  {
+   "sha": "8dfc390853e3b4da69860ab27a3575af7aa11e35",
+   "date": "2023-04-11",
+   "subject": "\ud83d\udc9a Fix CI config",
+   "module": "-",
+   "kind": "noncode",
+   "test": null,
+   "reason": "CI configuration fix only; no runtime code touched."
+  },
+  {
+   "sha": "2980e4c9f97d631b8038ac67f7cf84ba9e608e44",
+   "date": "2023-02-16",
+   "subject": "\ud83d\udccc Fix aiopath dep for different python versions",
+   "module": "-",
+   "kind": "noncode",
+   "test": null,
+   "reason": "Dependency pinning for aiopath across Python versions/CI only; no runtime behaviour change."
+  },
+  {
+   "sha": "7b82f1431775ab17a217fcdbafc61e9f4767176f",
+   "date": "2023-02-16",
+   "subject": "\ud83d\udc9a Fix action version in CI",
+   "module": "-",
+   "kind": "noncode",
+   "test": null,
+   "reason": "GitHub Actions version update in CI only; no runtime code touched."
+  }
+ ]
+}

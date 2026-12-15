@@ -1,0 +1,337 @@
+{
+ "repo": "xqute",
+ "suite": {
+  "rc": 0,
+  "wall_s": 4.0,
+  "tail": "....................................                                     [100%]\n============================= slowest 5 durations ==============================\n0.34s call     tests/property/test_wrapper_and_scheduler.py::test_retry_job_requeues_with_hook_and_cleans_metadata\n0.26s call     tests/property/test_job_properties.py::test_job_status_flush_monotonic_and_atomic\n0.26s call     tests/property/test_path_and_api.py::test_cloud_fspath_default_includes_username\n0.24s call     tests/property/test_job_properties.py::test_job_rc_missing_or_corrupt_returns_sentinel\n0.21s call     tests/property/test_gbatch.py::test_gbatch_consecutive_status_failure_bound_and_reset\n36 passed in 3.68s",
+  "stderr": ""
+ },
+ "collect_missing": [],
+ "prefix_results": [
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_cli_not_found_vs_access_failure",
+   "pre_fix_commit": "b34ad21ee0060d1a144e35833d04d8b7aab1c475",
+   "outcome": "failed_pre_fix",
+   "rc": 1,
+   "wall_s": 5.3,
+   "tail": "    |     noise='',  # or any other generated value\n    | )\n    | Explanation:\n    |     These lines were always and only run by failing test cases:\n    |         /home/pwwang/github/.opt-run/property/prefix/xqute-b34ad21ee0/xqute/schedulers/gbatch_cli.py:206\n    +------------------------------------\n=========================== short test summary info ============================\nFAILED tests/property/test_gbatch.py::test_gbatch_cli_not_found_vs_access_failure\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 4.13s",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_cli_command_argv_shapes",
+   "pre_fix_commit": "6535163f8010cae3f7e773ddc262a4a810b79c6c",
+   "outcome": "failed_pre_fix",
+   "rc": 1,
+   "wall_s": 2.6,
+   "tail": "E   Failing test case: test_gbatch_cli_command_argv_shapes(\nE       # The test always failed when commented parts were varied together.\nE       jid='0',  # or any other generated value\nE       project='0',  # or any other generated value\nE       location='0',  # or any other generated value\nE   )\n=========================== short test summary info ============================\nFAILED tests/property/test_gbatch.py::test_gbatch_cli_command_argv_shapes - A...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 2.10s",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_cleanup_reuses_client_across_runs",
+   "pre_fix_commit": "6535163f8010cae3f7e773ddc262a4a810b79c6c",
+   "outcome": "failed_pre_fix",
+   "rc": 1,
+   "wall_s": 2.1,
+   "tail": "E   Failing test case: test_gbatch_cleanup_reuses_client_across_runs(\nE       # The test always failed when commented parts were varied together.\nE       cleanups=1,  # or any other generated value\nE       project='0',  # or any other generated value\nE       location='0',  # or any other generated value\nE   )\n=========================== short test summary info ============================\nFAILED tests/property/test_gbatch.py::test_gbatch_cleanup_reuses_client_across_runs\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 1.61s",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_consecutive_status_failure_bound_and_reset",
+   "pre_fix_commit": "7e98df736cf0d703322e0381e6bb0b67fdeb33ac",
+   "outcome": "failed_pre_fix",
+   "rc": 1,
+   "wall_s": 7.7,
+   "tail": "    |     tmp_path=PosixPath('/tmp/pytest-of-pwwang/pytest-510/test_gbatch_consecutive_status0'),\n    |     prefix=[],  # or any other generated value\n    |     suffix=[],  # or any other generated value\n    |     index=0,  # or any other generated value\n    | )\n    +------------------------------------\n=========================== short test summary info ============================\nFAILED tests/property/test_gbatch.py::test_gbatch_consecutive_status_failure_bound_and_reset\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 3.62s",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_prefetch_scope_and_cadence",
+   "pre_fix_commit": "1329a69fe8cda0bd46112e0b0efec6063c331712",
+   "outcome": "failed_pre_fix",
+   "rc": 1,
+   "wall_s": 2.1,
+   "tail": "E       moved=[False],  # or any other generated value\nE       counter=0,  # or any other generated value\nE       sri=1,  # or any other generated value\nE       ri=1,  # or any other generated value\nE       use_prefetched=False,  # or any other generated value\nE   )\n=========================== short test summary info ============================\nFAILED tests/property/test_gbatch.py::test_gbatch_prefetch_scope_and_cadence\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 1.61s",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_lazy_client_resolution_when_post_init_skipped",
+   "pre_fix_commit": "5f2e8bc2828aa73b6e10ecf9117907a40b4a1655",
+   "outcome": "failed_pre_fix",
+   "rc": 1,
+   "wall_s": 2.2,
+   "tail": "ror: 'SkipPostInit' object has no attribute '_client'\nE   Failing test case: test_gbatch_lazy_client_resolution_when_post_init_skipped(\nE       # The test always failed when commented parts were varied together.\nE       project='0',  # or any other generated value\nE       location='0',  # or any other generated value\nE   )\n=========================== short test summary info ============================\nFAILED tests/property/test_gbatch.py::test_gbatch_lazy_client_resolution_when_post_init_skipped\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 1.67s",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_transport_resolution_fallback_and_verification",
+   "pre_fix_commit": "2f338f9e07fb371d28ee4e4ae9903da0802a7ab5",
+   "outcome": "failed_pre_fix",
+   "rc": 1,
+   "wall_s": 0.8,
+   "tail": "rt_resolution_fallback_and_verification __________\ntests/property/test_gbatch.py:439: in test_gbatch_transport_resolution_fallback_and_verification\n    monkeypatch.setattr(GBatchCliClient, \"check_auth\", fake_check_auth)\nE   AttributeError: <class 'xqute.schedulers.gbatch_cli.GBatchCliClient'> has no attribute 'check_auth'\n=========================== short test summary info ============================\nFAILED tests/property/test_gbatch.py::test_gbatch_transport_resolution_fallback_and_verification\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 0.58s",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_post_init_idempotent_and_mount_policy",
+   "pre_fix_commit": "d37a1ba3faddbd6b4527a8f377cfa498255def0d",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.1,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_service_account_labels_are_bounded",
+   "pre_fix_commit": "f8882c8cd1bb2a5fb6f56fa6244d093b171c8a50",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.1,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_gbatch.py::test_gbatch_container_commands_include_entrypoint_and_script",
+   "pre_fix_commit": "9e7d6a2ba1998af6cb0479bc96fd6eab62ab3257",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.2,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_job_properties.py::test_job_env_uses_mounted_paths_and_metadata",
+   "pre_fix_commit": "7f0e5bbff1114379b4ab8841511e603676d8d178",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.2,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_job_properties.py::test_job_metadata_with_cloud_workdir_preserves_mounted_paths",
+   "pre_fix_commit": "7f0e5bbff1114379b4ab8841511e603676d8d178",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.2,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_job_properties.py::test_job_status_flush_monotonic_and_atomic",
+   "pre_fix_commit": "d37a1ba3faddbd6b4527a8f377cfa498255def0d",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.1,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_job_properties.py::test_job_rc_missing_or_corrupt_returns_sentinel",
+   "pre_fix_commit": "aa9266f1505b6bbba623549f8ac7df9d2a1ee48d",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.2,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_job_properties.py::test_job_get_status_refresh_skips_io_for_inactive",
+   "pre_fix_commit": "8791b576356bda4cd32d83005fe86e0f8e28d83f",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.2,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_job_properties.py::test_job_clean_retry_moves_metadata_isolated",
+   "pre_fix_commit": "9dd3bf954b96e4e83515b0d4581eff832397c964",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.3,
+   "tail": "    from xqute.utils import logger\nxqute/__init__.py:2: in <module>\n    from .defaults import JobStatus, JobErrorStrategy\nxqute/defaults.py:19: in <module>\n    import uvloop\nE   ModuleNotFoundError: No module named 'uvloop'\n=========================== short test summary info ============================\nERROR tests/property/test_job_properties.py\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 error in 0.07s",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_mounts_container_xqute.py::test_sanitize_mounts_modes_dedupe_and_validation",
+   "pre_fix_commit": "d37a1ba3faddbd6b4527a8f377cfa498255def0d",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.1,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_mounts_container_xqute.py::test_container_post_init_idempotent_and_volumes",
+   "pre_fix_commit": "d37a1ba3faddbd6b4527a8f377cfa498255def0d",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.1,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_mounts_container_xqute.py::test_xqute_pause_preserves_pending_wakeup",
+   "pre_fix_commit": "7e98df736cf0d703322e0381e6bb0b67fdeb33ac",
+   "outcome": "failed_pre_fix",
+   "rc": 1,
+   "wall_s": 52.5,
+   "tail": "    |     seconds=10,  # or any other generated value\n    | )\n    | Explanation:\n    |     These lines were always and only run by failing test cases:\n    |         /home/pwwang/github/.opt-run/property/prefix/xqute-7e98df736c/tests/property/test_mounts_container_xqute.py:182\n    +------------------------------------\n=========================== short test summary info ============================\nFAILED tests/property/test_mounts_container_xqute.py::test_xqute_pause_preserves_pending_wakeup\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 49.17s",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_path_and_api.py::test_specpath_never_mounted_is_self_mounted_hashable",
+   "pre_fix_commit": "1a8c1154cc9a23107e96bb2ffee191d393303af3",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.2,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_path_and_api.py::test_cloud_fspath_default_includes_username",
+   "pre_fix_commit": "c14d0516407e74869366b7ddc091e0115ada1185",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.1,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_path_and_api.py::test_public_api_exports_status_and_strategy",
+   "pre_fix_commit": "318acc122cac6766d873b350742a99debfae976b",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.1,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_schedulers_runtime.py::test_local_job_fails_before_running_predicate",
+   "pre_fix_commit": "e6638477f6f590766042ed5dd39e7e6cc7ba45f0",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.1,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_schedulers_runtime.py::test_local_submit_failure_reports_and_cleans_up",
+   "pre_fix_commit": "d21f3183424ec04704650310072a23ae409a5b26",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.2,
+   "tail": "    from xqute.utils import logger\nxqute/__init__.py:2: in <module>\n    from .defaults import JobStatus, JobErrorStrategy\nxqute/defaults.py:19: in <module>\n    import uvloop\nE   ModuleNotFoundError: No module named 'uvloop'\n=========================== short test summary info ============================\nERROR tests/property/test_schedulers_runtime.py\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 error in 0.06s",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_schedulers_runtime.py::test_local_cleanup_keeps_running_child_and_closes_exited",
+   "pre_fix_commit": "9914d0c79f008003d86ce8d9acaa3d7bb8a83942",
+   "outcome": "failed_pre_fix",
+   "rc": 1,
+   "wall_s": 0.8,
+   "tail": "hild_and_closes_exited\n    monkeypatch.setattr(lm, \"close_subprocess\", lambda proc: closed.append(proc.pid))\nE   AttributeError: <module 'xqute.schedulers.local_scheduler' from '/home/pwwang/github/.opt-run/property/prefix/xqute-9914d0c79f/xqute/schedulers/local_scheduler.py'> has no attribute 'close_subprocess'\n=========================== short test summary info ============================\nFAILED tests/property/test_schedulers_runtime.py::test_local_cleanup_keeps_running_child_and_closes_exited\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 0.58s",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_schedulers_runtime.py::test_container_submit_tracks_process_and_closes_on_exit",
+   "pre_fix_commit": "7e98df736cf0d703322e0381e6bb0b67fdeb33ac",
+   "outcome": "failed_pre_fix",
+   "rc": 1,
+   "wall_s": 0.8,
+   "tail": "_container_sub\n                             mit_tracks_p0/case-i008aoxy/0                      \n------------------------------ Captured log call -------------------------------\nDEBUG    XQUTE:scheduler.py:165 /Job-0 Creating metadir: /tmp/pytest-of-pwwang/pytest-513/test_container_submit_tracks_p0/case-i008aoxy/0\n=========================== short test summary info ============================\nFAILED tests/property/test_schedulers_runtime.py::test_container_submit_tracks_process_and_closes_on_exit\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 0.58s",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_schedulers_runtime.py::test_ssh_job_is_running_handles_invalid_or_foreign_jid",
+   "pre_fix_commit": "088557868e005dbd34a70cbcdbd0dcb26254fa6d",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.2,
+   "tail": "    from xqute.utils import logger\nxqute/__init__.py:2: in <module>\n    from .defaults import JobStatus, JobErrorStrategy\nxqute/defaults.py:19: in <module>\n    import uvloop\nE   ModuleNotFoundError: No module named 'uvloop'\n=========================== short test summary info ============================\nERROR tests/property/test_schedulers_runtime.py\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 error in 0.07s",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_schedulers_runtime.py::test_ssh_client_connect_uses_control_master_auto",
+   "pre_fix_commit": "5dd8567cdfc29f96000557efa60a3e9513a87e3d",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.2,
+   "tail": "    from xqute.utils import logger\nxqute/__init__.py:2: in <module>\n    from .defaults import JobStatus, JobErrorStrategy\nxqute/defaults.py:19: in <module>\n    import uvloop\nE   ModuleNotFoundError: No module named 'uvloop'\n=========================== short test summary info ============================\nERROR tests/property/test_schedulers_runtime.py\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 error in 0.06s",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_wrapper_and_scheduler.py::test_job_wrapper_template_order_and_rc_propagation",
+   "pre_fix_commit": "c38277ee8090e60453a426bca4d3921be1973f83",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.1,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_wrapper_and_scheduler.py::test_jobcmd_plugin_hooks_receive_job",
+   "pre_fix_commit": "ec88cb255c73def576c32e782fed5db16920a802",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.1,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_wrapper_and_scheduler.py::test_retry_job_requeues_with_hook_and_cleans_metadata",
+   "pre_fix_commit": "06e89bf22089981b10c3bc778e2cba79e3dcb991",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.1,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_wrapper_and_scheduler.py::test_submit_failure_marks_failed_logs_and_writes_traceback",
+   "pre_fix_commit": "81d36dd7238b22065c99febcf0f0c25c6ede2a34",
+   "outcome": "failed_pre_fix",
+   "rc": 1,
+   "wall_s": 7.9,
+   "tail": "arks_fail0/case-41lkvj6j/633\nDEBUG    XQUTE:scheduler.py:165 /Job-581 Creating metadir: /tmp/pytest-of-pwwang/pytest-514/test_submit_failure_marks_fail0/case-tmx3hdai/581\nDEBUG    XQUTE:scheduler.py:165 /Job-0 Creating metadir: /tmp/pytest-of-pwwang/pytest-514/test_submit_failure_marks_fail0/case-lllmfnts/0\n=========================== short test summary info ============================\nFAILED tests/property/test_wrapper_and_scheduler.py::test_submit_failure_marks_failed_logs_and_writes_traceback\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 4.11s",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_wrapper_and_scheduler.py::test_kill_running_jobs_continues_after_one_failure",
+   "pre_fix_commit": "6535163f8010cae3f7e773ddc262a4a810b79c6c",
+   "outcome": "failed_pre_fix",
+   "rc": 1,
+   "wall_s": 3.0,
+   "tail": "py:165 /Job-1 Creating metadir: /tmp/pytest-of-pwwang/pytest-515/test_kill_running_jobs_continu0/case-x6g01il_/1\nINFO     XQUTE:job.py:200 /Job-1 Status changed: 'INIT' -> 'SUBMITTED'\nWARNING  XQUTE:scheduler.py:634 /Sched-local Killing running jobs ...\nWARNING  XQUTE:scheduler.py:371 /Sched-local Killing job 0 ...\n=========================== short test summary info ============================\nFAILED tests/property/test_wrapper_and_scheduler.py::test_kill_running_jobs_continues_after_one_failure\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 2.62s",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_wrapper_and_scheduler.py::test_check_job_done_forced_failure_reports_terminal",
+   "pre_fix_commit": "d9529cf409568ebfed1aa2f8f70f4252752a6388",
+   "outcome": "failed_pre_fix",
+   "rc": 1,
+   "wall_s": 3.6,
+   "tail": "-> 'RUNNING'\nDEBUG    XQUTE:scheduler.py:319 /Job-0 Calling on_job_started hook ...\nINFO     XQUTE:job.py:189 /Job-0 Status changed: 'RUNNING' -> 'FAILED'\nDEBUG    XQUTE:scheduler.py:294 /Job-0 Calling on_job_failed hook ...\nDEBUG    XQUTE:scheduler.py:503 /Sched-local Not all jobs are done yet, job 0 is SUBMITTED\n=========================== short test summary info ============================\nFAILED tests/property/test_wrapper_and_scheduler.py::test_check_job_done_forced_failure_reports_terminal\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 3.14s",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_wrapper_and_scheduler.py::test_check_job_done_running_false_negative_guarded_by_rc",
+   "pre_fix_commit": "12cc2744912bf582a148ceeb81cf1675616dc2d6",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.1,
+   "tail": "",
+   "attempts": 1
+  },
+  {
+   "nodeid": "tests/property/test_wrapper_and_scheduler.py::test_slurm_cwd_option_conditional",
+   "pre_fix_commit": "16576890b7830ad17d3a10ae91f3cc8f649fbda9",
+   "outcome": "error_pre_fix",
+   "rc": 4,
+   "wall_s": 0.2,
+   "tail": "",
+   "attempts": 1
+  }
+ ],
+ "errors": []
+}
