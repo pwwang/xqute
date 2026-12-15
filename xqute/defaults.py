@@ -13,7 +13,6 @@ Attributes:
 from __future__ import annotations
 
 import os
-import textwrap
 from typing import Tuple
 
 
@@ -197,6 +196,8 @@ def get_jobcmd_wrapper_init(local: bool, timeout: int) -> str:
     Returns:
         The job command wrapper initialization script
     """
+    import textwrap
+
     if local:
         rm_file = 'mv -f "$file" "${file}.used"'
         if timeout > 0:

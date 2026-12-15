@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 import logging
 import re
-from typing import Union, Tuple, List, Sequence
+from typing import TYPE_CHECKING, Union, Tuple, List, Sequence
 from pathlib import Path
 
-from panpath import PanPath
 from rich.logging import RichHandler
 
 from .defaults import LOGGER_NAME, LOGGER_LEVEL
+
+if TYPE_CHECKING:  # pragma: no cover
+    import asyncio
+    from panpath import PanPath
 
 CommandType = Union[str, Tuple[str], List[str]]
 NAMED_MOUNT_RE = re.compile(r"^([A-Za-z][A-Za-z0-9_]*)(?::([^=/\\]*))?=(.*)$")
@@ -49,6 +51,10 @@ async def sanitize_mounts(
     Returns:
         A tuple of the sanitized mounts and a dictionary of named mounts
     """
+    panpath_cls = globals().get("PanPath")
+    if panpath_cls is None:
+        from panpath import PanPath as panpath_cls
+
     mounts = mounts or []
     if not isinstance(mounts, Sequence) or isinstance(mounts, str):
         mounts = [mounts]
@@ -65,7 +71,7 @@ async def sanitize_mounts(
                 raise ValueError(f"Invalid mount format: {mount}")
             if mode is not None and mode not in ("ro", "rw"):
                 raise ValueError(f"Invalid mount mode in {mount}: {mode}")
-            host_path = PanPath(host_path_str)
+            host_path = panpath_cls(host_path_str)
             # if check_host_existence and not await host_path.a_exists():
             #     raise FileNotFoundError(
             #         f"Host path does not exist for named mount '{name}': {host_path}"
@@ -104,14 +110,14 @@ async def sanitize_mounts(
                 mode = parts[2]
                 if mode not in ("ro", "rw"):
                     raise ValueError(f"Invalid mount mode in {mount}: {mode}")
-            host_path = PanPath(host_prefix + parts[0])
+            host_path = panpath_cls(host_prefix + parts[0])
             mount_path = parts[1]
             # if check_host_existence and not await host_path.a_exists():
             #     raise FileNotFoundError(
             #         f"Host path does not exist for mount '{mount_path}': {host_path}"
             #     )
 
-            sanitized_mounts.append((PanPath(host_path), Path(mount_path)))
+            sanitized_mounts.append((panpath_cls(host_path), Path(mount_path)))
         modes.append(mode)
 
     # Check if there are duplicate mount paths
@@ -181,3 +187,12 @@ async def sanitize_mounts(
     #    keep both. Nothing to do here, just a note for clarity.
 
     return sanitized_mounts, named_mounts_dict
+
+
+def __getattr__(name: str):
+    if name == "PanPath":
+        from panpath import PanPath
+
+        globals()["PanPath"] = PanPath
+        return PanPath
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

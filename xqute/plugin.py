@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import signal
 from typing import TYPE_CHECKING
 from simplug import Simplug, SimplugResult  # type: ignore
 
 if TYPE_CHECKING:
+    import signal
     from .xqute import Xqute
     from .job import Job
     from .scheduler import Scheduler

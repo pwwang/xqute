@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from importlib import import_module
-from typing import Type
+from typing import TYPE_CHECKING, Type
 
-from ..scheduler import Scheduler
+if TYPE_CHECKING:  # pragma: no cover
+    from ..scheduler import Scheduler
 
 
 def get_scheduler(scheduler: str | Type[Scheduler]) -> Type[Scheduler]:
