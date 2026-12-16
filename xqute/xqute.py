@@ -22,7 +22,7 @@ from .utils import logger, CommandType
 from .plugin import plugin
 
 if TYPE_CHECKING:
-    import asyncio
+    import asyncio  # noqa: F401
     from .path import PathType
     from .scheduler import Scheduler
     from .job import Job
@@ -93,7 +93,7 @@ class Xqute:
             plugin.get_enabled_plugin_names(),
         )
 
-        import asyncio
+        import asyncio  # noqa: F811
         from .schedulers import get_scheduler
 
         self._cancelling: bool | signal.Signals = False
@@ -163,7 +163,7 @@ class Xqute:
 
     async def _producer(self) -> None:
         """The producer"""
-        import asyncio
+        import asyncio  # noqa: F811
 
         try:
             while True:
@@ -207,7 +207,7 @@ class Xqute:
         Args:
             index: The index of the consumer
         """
-        import asyncio
+        import asyncio  # noqa: F811
 
         try:
             while True:
@@ -292,7 +292,7 @@ class Xqute:
         logger.debug("/%s Stopping feeding mode", self.name)
         self._keep_feeding = False
 
-        import asyncio
+        import asyncio  # noqa: F811
 
         # Wait for completion if we started in keep_feeding mode
         if self._completion_task:
@@ -321,7 +321,7 @@ class Xqute:
             When `self._wake` is `None` (no event loop wired up, for example
             direct calls from tests), this is a plain sleep.
         """
-        import asyncio
+        import asyncio  # noqa: F811
 
         if self._wake is None:
             await asyncio.sleep(seconds)
@@ -345,7 +345,7 @@ class Xqute:
 
         If yes, cancel the producer-consumer task naturally.
         """
-        import asyncio
+        import asyncio  # noqa: F811
 
         try:
             # Wait for feeding to stop if in keep_feeding mode
@@ -394,7 +394,7 @@ class Xqute:
             await xqute.stop_feeding()  # Waits for completion
             ```
         """
-        import asyncio
+        import asyncio  # noqa: F811
 
         self._keep_feeding = keep_feeding
         self._wake = asyncio.Event()
@@ -415,7 +415,7 @@ class Xqute:
 
     async def _run_completion_tasks(self) -> None:
         """Run the completion tasks (polling and await)"""
-        import asyncio
+        import asyncio  # noqa: F811
 
         self._tasks = asyncio.gather(  # type: ignore
             self._producer(),
