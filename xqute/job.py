@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 import shlex
 import tempfile
@@ -218,6 +217,8 @@ class Job:
     async def _flush_status_file(self, stat: int) -> None:
         """Flush status to disk without downgrading a newer wrapper status."""
         if isinstance(self.status_file, LocalPath):
+            import asyncio
+
             await asyncio.to_thread(_publish_status, os.fspath(self.status_file), stat)
             return
 
