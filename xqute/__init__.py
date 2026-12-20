@@ -15,7 +15,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from .job import Job
     from .scheduler import Scheduler
 
-__version__ = "2.3.5"
+__version__ = "2.3.6"
 
 __all__ = [
     "Xqute",
