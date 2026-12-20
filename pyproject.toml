@@ -33,6 +33,7 @@ Repository = "https://github.com/pwwang/xqute"
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6,<7",
     "pytest>=8",
     "pytest-cov>=6",
     "pytest-asyncio>=1",
